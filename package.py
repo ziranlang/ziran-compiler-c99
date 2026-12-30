@@ -26,6 +26,7 @@ EXPORTS = (
 )
 # C99 needs only the neutral compiler core, never another frontend.
 REQUIRES = ()
+PORTABLE_REQUIRES = REQUIRES
 
 
 if __name__ == "__main__":
