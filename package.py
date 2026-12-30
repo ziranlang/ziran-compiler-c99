@@ -6,6 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 COMPILER = ROOT.parents[1]
 NAME = "c99"
+DISPLAY_NAME = "C"
+SOURCE_ENDINGS = (".c", ".s", ".asm")
+MULTI_FILE = True
 CORE_CONTRACT = 2
 MAKE_PREFIX = "C99_FRONTEND"
 ARCHIVE = "libziran-c99.a"
