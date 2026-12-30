@@ -379,7 +379,7 @@ unsigned c99_scalar(C99 *c, const char *bytes, size_t length, size_t *index) {
 
 /* Replace trigraphs before splicing. Keep the physical line count by moving
  * removed newlines to the end of the logical line, outside all its tokens. */
-static const char *logical_lines(C99 *c, const char *text, size_t *length) {
+const char *c99_logical_lines(C99 *c, const char *text, size_t *length) {
   const char *codes = "=/'()!<>-", *replacements = "#\\^[]|{}~";
   /* A question mark in a conditional or an ordinary string escape needs
    * no translation. Only copy the input once an actual edit is required. */
@@ -807,8 +807,15 @@ void c99_lex(C99 *c, const char *path, const char *text, size_t length) {
   size_t saved_line = c->line;
   c->file = path;
   c->line = 1;
-  text = logical_lines(c, text, &length);
+  text = c99_logical_lines(c, text, &length);
   int read = c99_text_reader ? c99_text_reader(c, path, text, length) : C99_TEXT_LEFT;
+  c99_lex_joined(c, path, text, length, read);
+  c->file = saved_file;
+  c->line = saved_line;
+}
+
+void c99_lex_joined(C99 *c, const char *path, const char *text, size_t length,
+                    int read) {
   if (read != C99_TEXT_READ) {
     /* Reserve a typical token density, capped for large comments and strings. */
     if (!c->capacity_tokens && length >= 1024) {
@@ -829,8 +836,6 @@ void c99_lex(C99 *c, const char *path, const char *text, size_t length) {
       zx_error("%s: the GPU found an open quote or comment that is not there", path);
     }
   }
-  c->file = saved_file;
-  c->line = saved_line;
 }
 
 _Noreturn void c99_error(C99 *c, size_t line, const char *file, const char *format,

@@ -1682,7 +1682,7 @@ static CExpr *postfix(C99 *c, CExpr *e) {
         ((e->type->kind == C_POINTER && e->type->base->kind == C_FUNCTION) ||
          e->type->kind == C_FUNCTION)) {
       CType *fn = e->type->kind == C_FUNCTION ? e->type : e->type->base;
-      c->at++;
+      const CTok *open = *c->at++;
       CExpr *call = new_expr(c, CX_CALL);
       call->a = e;
       call->type = fn->base;
@@ -1695,7 +1695,17 @@ static CExpr *postfix(C99 *c, CExpr *e) {
       size_t position = 0;
       if (!accept(c, ')')) {
         for (;;) {
-          CExpr *argument = assignment_expression(c);
+          /* A GPU-matched single primary needs no operator precedence walk.
+           * Check the expanded stream too, since a macro can change the group. */
+          int kind = CURRENT_KIND(c);
+          int single = !position && open->value.group == 2 &&
+                       (kind == C_TOK_NAME || kind == C_TOK_INT || kind == C_TOK_CHAR ||
+                        kind == C_TOK_FLOAT || kind == C_TOK_STRING) &&
+                       c->at[1]->kind == ')';
+          if (single) {
+            compiler_profile_count("c99.parse.single.arguments", 1);
+          }
+          CExpr *argument = single ? primary_expression(c) : assignment_expression(c);
           CType *target;
           if (position < fn->param_count) {
             target = fn->params[position];
@@ -1763,7 +1773,14 @@ static CExpr *postfix(C99 *c, CExpr *e) {
           c99_error(c, call->line, call->file, "imports require string literals");
         }
         const char *name = source_text(&c->frontend->arena, path->text, path->length);
-        call->import = frontend_import(c->frontend, c->module, name);
+        if (c->import_tail) {
+          CImportCall *item = source_alloc(&c->frontend->arena, sizeof *item);
+          *item = (CImportCall){.name = name, .call = call};
+          *c->import_tail = item;
+          c->import_tail = &item->next;
+        } else {
+          call->import = frontend_import(c->frontend, c->module, name);
+        }
         c->module->needs_javascript_regexp |=
             !strcmp(name, "ziran/javascript/regexp.c");
       }

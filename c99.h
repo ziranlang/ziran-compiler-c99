@@ -218,6 +218,7 @@ typedef struct {
     unsigned long long integer;
     double number;
     const CQuoted *quoted;
+    size_t group; /* On a raw ( token, distance to the matching ) or zero. */
   } value;
 
   size_t line;
@@ -447,7 +448,14 @@ typedef struct CAnnotation {
   struct CAnnotation *next;
 } CAnnotation;
 
+typedef struct CImportCall {
+  const char *name;
+  CExpr *call;
+  struct CImportCall *next;
+} CImportCall;
+
 struct C99 {
+  CImportCall **import_tail; /* Collect validated calls for a batch of dependencies. */
   Frontend *frontend;
   SourceModule *module;
   CTok *tokens;
@@ -504,6 +512,22 @@ void c99_lex(C99 *c, const char *path, const char *text, size_t length);
    and file of `c`, and returns where it ends. */
 size_t c99_lex_one(C99 *c, const char *path, const char *text, size_t length, size_t at,
                    CTok *token);
+
+typedef struct {
+  const char *text; /* after joining lines */
+  size_t length;
+} C99Text;
+
+typedef struct {
+  C99Text source;
+  const char *path;
+  C99 *unit;
+  int read;
+} C99BatchInput;
+
+void c99_batch_headers(C99BatchInput *, size_t, void (*)(C99BatchInput *, size_t));
+const char *c99_logical_lines(C99 *, const char *, size_t *);
+void c99_lex_joined(C99 *, const char *, const char *, size_t, int);
 
 enum { C99_TEXT_LEFT, C99_TEXT_READ, C99_TEXT_BROKEN };
 

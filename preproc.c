@@ -1019,6 +1019,14 @@ static size_t call_macro(C99 *c, CPreproc *p, CMacro *m, const CTok *t, CTok *to
     }
     int kind = tokens[i].kind;
     if (kind == '(') {
+      /* A raw opening parenthesis can carry the distance to its GPU-matched
+       * close. Replacements and joined runs can change that distance. */
+      if (p->final_output && !p->depth && !p->joined && tokens[i].value.group &&
+          tokens[i].value.group < count - i) {
+        i += tokens[i].value.group + 1;
+        compiler_profile_count("c99.macro.groups.skipped", 1);
+        continue;
+      }
       depth++;
     } else if (kind == ')') {
       depth--;
@@ -1465,6 +1473,120 @@ static const char *header_guard(const CTok *tokens, size_t count) {
   return NULL;
 }
 
+static struct C99HeaderTokens *cache_header(Frontend *f, const char *path, char *text,
+                                            size_t length, C99 *nested) {
+  struct C99HeaderTokens *h = source_alloc(&f->arena, sizeof *h);
+  h->next = f->c99_headers;
+  h->path = path;
+  h->text = text;
+  h->length = length;
+  h->count = nested->count;
+  h->guard = header_guard(nested->tokens, nested->count);
+  /* Keep the lexer storage, including a zero lookahead slot for an empty
+   * header or one ending exactly at the allocation boundary. */
+  h->tokens = nested->tokens;
+  if (nested->count == nested->capacity_tokens) {
+    h->tokens = realloc(h->tokens, (nested->count + 1) * sizeof *h->tokens);
+    if (!h->tokens) {
+      zx_error("out of memory");
+    }
+  }
+  h->tokens[nested->count] = (CTok){0};
+  f->c99_headers = h;
+  return h;
+}
+
+/* Group unconditional sibling headers across a wave of imports. Only raw tokens
+ * enter the cache. Each real include still resolves and validates its bytes,
+ * records its fingerprint and processes directives with the current macros. */
+void c99_batch_headers(C99BatchInput *inputs, size_t count,
+                       void (*split)(C99BatchInput *, size_t)) {
+  Frontend *f = inputs[0].unit->frontend;
+  Arena scratch = {0};
+
+  struct Header {
+    const char *path;
+    char *text;
+    size_t length;
+    struct Header *next;
+  } *headers = NULL;
+
+  while (count > 1) {
+    headers = NULL;
+    size_t n = 0;
+    for (size_t file = 0; file < count; file++) {
+      C99 *c = inputs[file].unit;
+      const CTok *tokens = c->tokens;
+      for (size_t i = 0; i < c->count;) {
+        size_t end = directive_end(tokens, c->count, i);
+        const CTok *line = tokens + i;
+        size_t length = end - i;
+        i = end;
+        if (line->kind != '#' || length < 2) {
+          continue;
+        }
+        /* Never speculate across conditional compilation or a file remapping. */
+        if (line[1].kind != C_TOK_NAME || !strcmp(line[1].text, "if") ||
+            !strcmp(line[1].text, "ifdef") || !strcmp(line[1].text, "ifndef") ||
+            !strcmp(line[1].text, "line")) {
+          break;
+        }
+        if (length != 3 || strcmp(line[1].text, "include") ||
+            line[2].kind != C_TOK_STRING) {
+          continue;
+        }
+        const char *name = source_text(&scratch, line[2].text, line[2].length);
+        const char *path =
+            collapse_include(&f->arena, directory_of(c, line->file), name);
+        struct Header *item = headers;
+        while (item && strcmp(item->path, path)) {
+          item = item->next;
+        }
+        struct C99HeaderTokens *cached = f->c99_headers;
+        while (cached && strcmp(cached->path, path)) {
+          cached = cached->next;
+        }
+        if (item || cached) {
+          continue;
+        }
+        size_t bytes;
+        char *text = read_input(c, path, &bytes);
+        if (text) {
+          item = source_alloc(&scratch, sizeof *item);
+          *item = (struct Header){path, text, strlen(text), headers};
+          headers = item;
+          n++;
+        }
+      }
+    }
+    if (n < 2) {
+      break;
+    }
+    C99BatchInput *batch = source_alloc(&scratch, n * sizeof *batch);
+    size_t i = 0;
+    for (struct Header *h = headers; h; h = h->next, i++) {
+      C99 *c = batch[i].unit = source_alloc(&scratch, sizeof *c);
+      c->frontend = f;
+      batch[i].path = h->path;
+      batch[i].source.length = h->length;
+      batch[i].source.text = c99_logical_lines(c, h->text, &batch[i].source.length);
+    }
+    split(batch, n);
+    i = 0;
+    for (struct Header *h = headers; h; h = h->next, i++) {
+      C99BatchInput *input = batch + i;
+      C99 *c = input->unit;
+      c->line = 1;
+      c->file = h->path;
+      c99_lex_joined(c, h->path, input->source.text, input->source.length, input->read);
+      cache_header(f, h->path, h->text, h->length, c);
+    }
+    inputs = batch;
+    count = batch[0].read == C99_TEXT_READ ? n : 0;
+  }
+  source_free(&scratch);
+}
+
 /* Resolution and reading always happen before this lookup. Reusing only the
  * raw lexer output keeps directives, macro state and include search order live.
  * Compare the consumed bytes, not timestamps: overlays and same-size edits must
@@ -1488,24 +1610,7 @@ static CTok *header_tokens(C99 *c, const char *path, char *text, size_t length,
   compiler_profile_count("c99.header.lex.bytes_read", length);
   C99 nested = {.frontend = f, .linux_c = c->linux_c};
   c99_lex(&nested, path, text, length);
-  struct C99HeaderTokens *h = source_alloc(&f->arena, sizeof *h);
-  h->next = f->c99_headers;
-  h->path = path;
-  h->text = text;
-  h->length = length;
-  h->count = nested.count;
-  h->guard = header_guard(nested.tokens, nested.count);
-  /* Keep the lexer storage, including a zero lookahead slot for an empty
-   * header or one ending exactly at the allocation boundary. */
-  h->tokens = nested.tokens;
-  if (nested.count == nested.capacity_tokens) {
-    h->tokens = realloc(h->tokens, (nested.count + 1) * sizeof *h->tokens);
-    if (!h->tokens) {
-      zx_error("out of memory");
-    }
-  }
-  h->tokens[nested.count] = (CTok){0};
-  f->c99_headers = h;
+  struct C99HeaderTokens *h = cache_header(f, path, text, length, &nested);
   *count = h->count;
   if (guard) {
     *guard = h->guard;
