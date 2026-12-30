@@ -7,8 +7,8 @@
 
 /* A CPU image queue inside the image: RGBA8888 frames in shared memory, one
  * producer window and one consumer. Other formats and GPU only usage need a
- * device provider and are refused. The producer never blocks: with every
- * buffer queued or acquired, ANativeWindow_lock fails with -EBUSY. */
+ * device provider and are refused. The API 28 CPU producer replaces an
+ * unacquired frame on post. Acquired frames remain locked until released. */
 #define __AIMAGE_LIMIT 64
 #define __AIMAGE_SLOTS (__AIMAGE_LIMIT + 2)
 
@@ -17,8 +17,7 @@ enum { __AIMAGE_FREE, __AIMAGE_DRAWING, __AIMAGE_QUEUED, __AIMAGE_ACQUIRED };
 typedef struct AImageReader {
   ANativeWindow window;
   int32_t limit;
-  int drawing, head, queued;
-  int order[__AIMAGE_SLOTS];
+  int drawing, pending;
   int state[__AIMAGE_SLOTS];
   int64_t stamp[__AIMAGE_SLOTS];
   AHardwareBuffer *buffer[__AIMAGE_SLOTS];
@@ -82,7 +81,10 @@ static inline int __aimage_post(void *queue) {
   }
   r->stamp[i] = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
   r->state[i] = __AIMAGE_QUEUED;
-  r->order[(r->head + r->queued++) % __AIMAGE_SLOTS] = i;
+  if (r->pending >= 0) {
+    r->state[r->pending] = __AIMAGE_FREE;
+  }
+  r->pending = i;
   r->drawing = -1;
   return 0;
 }
@@ -109,6 +111,7 @@ static inline media_status_t AImageReader_newWithUsage(int32_t width, int32_t he
   r->window.lock = __aimage_lock;
   r->window.post = __aimage_post;
   r->limit = maxImages;
+  r->pending = -1;
   r->drawing = -1;
   *out = r;
   return AMEDIA_OK;
@@ -145,8 +148,8 @@ static inline media_status_t AImageReader_getWindow(AImageReader *r,
   return AMEDIA_OK;
 }
 
-static inline media_status_t __aimage_acquire(AImageReader *r, AImage **out,
-                                              int latest) {
+static inline media_status_t AImageReader_acquireNextImage(AImageReader *r,
+                                                           AImage **out) {
   if (!r || !out) {
     return AMEDIA_ERROR_INVALID_PARAMETER;
   }
@@ -158,23 +161,10 @@ static inline media_status_t __aimage_acquire(AImageReader *r, AImage **out,
   if (n == r->limit) {
     return AMEDIA_IMGREADER_MAX_IMAGES_ACQUIRED;
   }
-  if (!r->queued) {
+  int i = r->pending;
+  if (i < 0) {
     return AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE;
   }
-  /* Discarding an older frame requires acquiring its replacement first. */
-  if (latest && r->queued > 1) {
-    int next = n + 1;
-    while (next < r->limit && r->image[next]) {
-      ++next;
-    }
-    latest = next < r->limit;
-  }
-  while (latest && r->queued > 1) {
-    r->state[r->order[r->head]] = __AIMAGE_FREE;
-    r->head = (r->head + 1) % __AIMAGE_SLOTS;
-    --r->queued;
-  }
-  int i = r->order[r->head];
   AImage *image = calloc(1, sizeof(AImage));
   if (!image) {
     return AMEDIA_ERROR_UNKNOWN;
@@ -185,8 +175,7 @@ static inline media_status_t __aimage_acquire(AImageReader *r, AImage **out,
     free(image);
     return AMEDIA_IMGREADER_CANNOT_LOCK_IMAGE;
   }
-  r->head = (r->head + 1) % __AIMAGE_SLOTS;
-  --r->queued;
+  r->pending = -1;
   r->state[i] = __AIMAGE_ACQUIRED;
   image->buffer = r->buffer[i];
   image->data = data;
@@ -201,14 +190,10 @@ static inline media_status_t __aimage_acquire(AImageReader *r, AImage **out,
   return AMEDIA_OK;
 }
 
-static inline media_status_t AImageReader_acquireNextImage(AImageReader *r,
-                                                           AImage **out) {
-  return __aimage_acquire(r, out, 0);
-}
-
 static inline media_status_t AImageReader_acquireLatestImage(AImageReader *r,
                                                              AImage **out) {
-  return __aimage_acquire(r, out, 1);
+  /* The CPU window keeps at most one pending frame, even with one slot free. */
+  return AImageReader_acquireNextImage(r, out);
 }
 
 static inline void AImageReader_delete(AImageReader *r) {
