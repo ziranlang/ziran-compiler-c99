@@ -141,9 +141,6 @@ static inline int __c_stat_file(__c_file *file, struct stat *out) {
   if (!file) {
     return -1;
   }
-  if (file->owner_error) {
-    return __c_path_error(file->owner_error);
-  }
   out->st_uid = file->uid;
   out->st_gid = file->gid;
   out->st_mode = file->mode;
@@ -205,9 +202,6 @@ static inline int fstat(int fd, struct stat *out) {
   }
   struct __c_endpoint *e = d->endpoint;
   if (e && !e->fifo && (e->kind == __C_SOCKET || e->kind == __C_PIPE)) {
-    if (e->owner_error) {
-      return __c_path_error(e->owner_error);
-    }
     memset(out, 0, sizeof *out);
     out->st_dev = 1;
     out->st_ino = e->ino;

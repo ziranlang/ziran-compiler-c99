@@ -25,7 +25,6 @@ typedef struct __c_file {
   unsigned mode;
   uid_t uid;
   gid_t gid;
-  int owner_error;
   size_t aliases;
   char *symlink;
   struct __c_xattr *attributes;
@@ -34,14 +33,8 @@ typedef struct __c_file {
   struct __c_file *next;
 } __c_file;
 
-/* Keep the creation-time error on hosts without process credentials. Files
- * remain usable, but metadata must never report zero-filled IDs as root. */
 static inline void __c_record_owner(__c_file *file) {
-  int saved = errno;
-  if (__c_file_identity(&file->uid, &file->gid) < 0) {
-    file->owner_error = errno;
-  }
-  errno = saved;
+  __c_owner(&file->uid, &file->gid);
 }
 
 static inline int __c_is_fifo(const __c_file *file) {

@@ -34,7 +34,6 @@ struct __c_endpoint {
   long created;
   uid_t uid;
   gid_t gid;
-  int owner_error;
   zx_value process_handle;
   zx_value (*process_call)(zx_value);
   ssize_t (*spawn_io)(struct __c_endpoint *, int, int, void *, size_t);
@@ -147,10 +146,8 @@ static inline int __c_endpoint_fd(struct __c_endpoint *e, int flags) {
     int saved = errno;
     e->ino = __c_next_ino++;
     e->created = __c_file_time();
-    if (__c_file_identity(&e->uid, &e->gid) < 0) {
-      e->owner_error = errno;
-    }
     errno = saved;
+    __c_owner(&e->uid, &e->gid);
   }
   d->references = 1;
   d->flags = flags & ~O_CLOEXEC;

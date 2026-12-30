@@ -27,6 +27,16 @@ static inline int __c_file_identity(uid_t *uid, gid_t *gid) {
   return 0;
 }
 
+/* The owner of a new file. A host without users, such as a browser, gives it to
+ * nobody, never to root. */
+static inline void __c_owner(uid_t *uid, gid_t *gid) {
+  int saved = errno;
+  if (__c_file_identity(uid, gid) < 0) {
+    *uid = *gid = 65534;
+  }
+  errno = saved;
+}
+
 static inline double __c_identity_field(int kind, pid_t pid, int field) {
   zx_value data;
   if (__c_identity(kind, pid, &data) < 0) {
