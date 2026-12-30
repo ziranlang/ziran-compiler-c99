@@ -161,6 +161,14 @@ static inline media_status_t __aimage_acquire(AImageReader *r, AImage **out,
   if (!r->queued) {
     return AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE;
   }
+  /* Discarding an older frame requires acquiring its replacement first. */
+  if (latest && r->queued > 1) {
+    int next = n + 1;
+    while (next < r->limit && r->image[next]) {
+      ++next;
+    }
+    latest = next < r->limit;
+  }
   while (latest && r->queued > 1) {
     r->state[r->order[r->head]] = __AIMAGE_FREE;
     r->head = (r->head + 1) % __AIMAGE_SLOTS;
