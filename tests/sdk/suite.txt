@@ -16,3 +16,5 @@ test_c99_o_tmpfile.py
 test_c99_termios.py
 test_c99_units.py
 test_header_reuse.py
+typed_memory.py
+shm_views.py
