@@ -27,6 +27,8 @@ EXPORTS = (
 # C99 needs only the neutral compiler core, never another frontend.
 REQUIRES = ()
 PORTABLE_REQUIRES = REQUIRES
+USES_TREE = False
+USES_JVM = False
 
 
 if __name__ == "__main__":
