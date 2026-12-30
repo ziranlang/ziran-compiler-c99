@@ -7,3 +7,12 @@ c99_scalar_scratch.py
 c99_table_literals.py
 c99_word_load.py
 c_exit_status.py
+test_c99_dup_alloc.py
+test_c99_frames.py
+test_c99_macros.py
+test_c99_names.py
+test_c99_o_path.py
+test_c99_o_tmpfile.py
+test_c99_termios.py
+test_c99_units.py
+test_header_reuse.py
