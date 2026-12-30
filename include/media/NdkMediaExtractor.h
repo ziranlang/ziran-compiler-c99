@@ -316,7 +316,8 @@ static inline ssize_t AMediaExtractor_getSampleSize(AMediaExtractor *e) {
   if (!n) {
     return -1;
   }
-  return e->encoding == 1 ? (ssize_t)(2 * (n / e->width)) : (ssize_t)n;
+  /* Android 9 keeps packed 24-bit PCM and converts 8/32-bit PCM to 16-bit. */
+  return e->encoding == 1 && e->width != 3 ? (ssize_t)(2 * (n / e->width)) : (ssize_t)n;
 }
 
 static inline ssize_t AMediaExtractor_readSampleData(AMediaExtractor *e, uint8_t *out,
@@ -327,7 +328,7 @@ static inline ssize_t AMediaExtractor_readSampleData(AMediaExtractor *e, uint8_t
   }
   uint32_t n = e->packet_size;
   const uint8_t *raw = e->packet;
-  if (e->encoding != 1 || e->width == 2) {
+  if (e->encoding != 1 || e->width == 2 || e->width == 3) {
     memcpy(out, raw, n);
     return size;
   }
