@@ -932,10 +932,21 @@ static int is_const(CType *type) {
   return (type->qualifiers & C_QUAL_CONST) && !(type->qualifiers & C_QUAL_VOLATILE);
 }
 
+/* What the address of a variable is a multiple of. ALIGN is what the program asks for,
+ * or 0. An array of 16 bytes or more is aligned to 16 (System V ABI for x86-64, 3.1.2):
+ * other compilers read an external one with instructions that need it. */
+static uint32_t alignment_of(Reader *r, CType *type, size_t align) {
+  size_t natural = c99_align(type);
+  if (!align && natural < 16 && type->kind == C_ARRAY && c99_sizeof(r->c, type) >= 16) {
+    natural = 16;
+  }
+  return (uint32_t)(align > natural ? align : natural);
+}
+
 /* Fills SYMBOL with an object of TYPE that begins as INIT says, or as zero. */
 static void define_data(Reader *r, uint32_t symbol, CType *type, CExpr *init,
                         size_t align) {
-  size_t natural = c99_align(type), size = c99_sizeof(r->c, type), filled = size;
+  size_t size = c99_sizeof(r->c, type), filled = size;
   Data d = {.r = r, .size = size};
   if (init && init->kind == CX_INITIALIZER) {
     /* The values of a flexible array lie behind the struct. */
@@ -963,7 +974,7 @@ static void define_data(Reader *r, uint32_t symbol, CType *type, CExpr *init,
   }
   MachineSymbol *s = r->u->symbols + symbol;
   s->size = filled;
-  s->alignment = (uint32_t)(align > natural ? align : natural);
+  s->alignment = alignment_of(r, type, align);
   s->bytes = empty ? NULL : d.bytes;
   s->first_address = first;
   s->address_count = (uint32_t)d.count;
@@ -981,9 +992,8 @@ static void define_data(Reader *r, uint32_t symbol, CType *type, CExpr *init,
 /* ---------- places ---------- */
 
 static uint32_t new_object(Reader *r, CType *type, size_t align) {
-  size_t natural = c99_align(type);
-  uint32_t object = machine_object(r->f, c99_sizeof(r->c, type),
-                                   (uint32_t)(align > natural ? align : natural));
+  uint32_t object =
+      machine_object(r->f, c99_sizeof(r->c, type), alignment_of(r, type, align));
   r->f->objects[object].kept = 1;
   return object;
 }

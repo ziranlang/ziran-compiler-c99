@@ -38,3 +38,7 @@ FUNCTION("dirty_variadic",
          "mov %rax, %r9\nmovabs $0x5a5a5a5a00000009, %rdi\n"
          "movabs $0x5a5a5a5a5a5a5a00, %rax\ncall *%rbx\nadd $32, %rsp\n"
          "pop %rbx\nret");
+
+/* Reads an array with an instruction that needs a multiple of 16. An array of 16 bytes
+ * or more has such an address, wherever it is. */
+FUNCTION("first_of_array", "movaps (%rdi), %xmm0\nmovd %xmm0, %eax\nret");

@@ -89,11 +89,33 @@ static void again(int n) {
   }
 }
 
+int first_of_array(const void *);
+
+char one = 1;
+char text[17] = "sixteen and more";
+static char two = 2;
+static double zeroes[2];
+static const short constants[9] = {5, 6, 7};
+
+static void arrays(int n) {
+  static char three = 3;
+  static int kept[4] = {4};
+  char four = (char)n, bytes[21] = {(char)n, 7}, five = (char)(n + 1);
+  int words[5] = {n + 9};
+  printf("%x %x %x\n", first_of_array(text), first_of_array(zeroes),
+         first_of_array(constants));
+  printf("%x %x %x\n", first_of_array(kept), first_of_array(bytes),
+         first_of_array(words));
+  printf("%d\n", first_of_array(&(char[3][8]){{(char)n}}) + *(volatile char *)&four +
+                     *(volatile char *)&five + one + two + three);
+}
+
 int main(int argc, char **argv) {
   (void)argv;
   results(argc + 2, dirty_int, dirty_unsigned);
   printf("%lx\n", dirty_call(taken));
   printf("%lx\n", dirty_variadic(variadic));
   again(argc);
+  arrays(argc);
   return 0;
 }
