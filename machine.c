@@ -19,7 +19,7 @@ typedef struct {
   int64_t offset; /* in bytes */
   CType *type;    /* of the object, with its qualifiers */
   CMember *member; /* of a bit-field */
-  int in_union;    /* reached through a member of a union */
+  int in_union;    /* reached through a member of a union: 1, or 2 as union_kind says */
 } Place;
 
 typedef struct Label {
@@ -1082,8 +1082,36 @@ static Place chunk_place(const Place *p, uint64_t at) {
  * since they are read and written in units of another width. */
 static unsigned char may_alias(const Reader *r, const Place *p) {
   int kind = p->type->kind;
-  return r->aliases || p->in_union || p->member || kind == C_CHAR || kind == C_SCHAR ||
-         kind == C_UCHAR || kind == C_VECTOR;
+  return r->aliases || p->member || kind == C_CHAR || kind == C_SCHAR ||
+                 kind == C_UCHAR || kind == C_VECTOR
+             ? 1
+             : (unsigned char)p->in_union;
+}
+
+/* Whether the member M of RECORD shares its bytes with others: 0 if not, 2 if these are
+ * all scalars of its size, which no access of another size can touch, else 1. */
+static int union_kind(const Reader *r, const CRecord *record, const CMember *m) {
+  if (!record->is_union && !m->in_union) {
+    return 0;
+  }
+  size_t size = c99_sizeof(r->c, m->type);
+  if (!c99_is_scalar(m->type) || m->bit_field) {
+    return 1;
+  }
+  for (const CMember *other = record->members; other; other = other->next) {
+    if (!record->is_union && !other->in_union) {
+      continue;
+    }
+    if (!c99_is_scalar(other->type) || other->bit_field) {
+      return 1;
+    }
+    size_t bytes = c99_sizeof(r->c, other->type);
+    if (other->offset < m->offset + size && m->offset < other->offset + bytes &&
+        (other->offset != m->offset || bytes != size)) {
+      return 1;
+    }
+  }
+  return 2;
 }
 
 static uint32_t load_bits(Reader *r, const Place *p, unsigned *type) {
@@ -1310,7 +1338,7 @@ static Place place_of(Reader *r, CExpr *e) {
     }
     p.offset += (int64_t)m->offset;
     p.member = m->bit_field ? m : NULL;
-    p.in_union |= owner->record->is_union || m->in_union;
+    p.in_union |= union_kind(r, owner->record, m);
     p.type = m->type;
     unsigned outer = owner->qualifiers & (C_QUAL_CONST | C_QUAL_VOLATILE);
     if (outer & ~m->type->qualifiers) {
