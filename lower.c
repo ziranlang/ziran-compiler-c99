@@ -4303,6 +4303,16 @@ static int linear_special(Emit *e, CExpr *x, uint32_t *out) {
     }
     *out = linear_binary(e, x);
     return 1;
+  case CX_BUILTIN: {
+    if (x->op != CB_PAUSE) {
+      return 0;
+    }
+    uint32_t atomics = TEMP(e, CALL, TEMP(e, BUILTIN, ZX_BUILTIN_ATOMICS));
+    /* The wire interface selects ZX_ATOM_PAUSE by its namespace property. */
+    uint32_t pause = component(e, atomics, "pause");
+    *out = TEMP(e, CALL, pause);
+    return 1;
+  }
   case CX_ATOMIC_LOAD:
   case CX_ATOMIC_STORE:
   case CX_ATOMIC_FETCH:

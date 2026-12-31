@@ -1523,6 +1523,10 @@ static CExpr *primary_expression(C99 *c) {
     }
     if (!strncmp(name, "__builtin_", 10)) {
       const char *op = name + 10;
+      if (!strcmp(op, "ia32_pause")) {
+        return builtin_arguments(c, builtin(c, CB_PAUSE, c99_int_type(C_VOID)), 0,
+                                 NULL);
+      }
       int pop = !strcmp(op, "popcount") || !strcmp(op, "popcountl") ||
                 !strcmp(op, "popcountll");
       if (pop || !strcmp(op, "ctz") || !strcmp(op, "ctzl") || !strcmp(op, "ctzll")) {

@@ -627,7 +627,6 @@ static CExpr *linux_primary(C99 *c, const char *name, const CTok *location) {
       {"va_copy", CB_VA_COPY, 2, C_VOID, "**"},
       {"unreachable", CB_UNREACHABLE, 0, C_VOID, ""},
       {"trap", CB_TRAP, 0, C_VOID, ""},
-      {"ia32_pause", CB_PAUSE, 0, C_VOID, ""},
       {"switch_stack", CB_SWITCH_STACK, 2, C_VOID, "pp"},
       {"saved_registers", CB_SAVED_REGISTERS, 1, C_VOID, "p"},
       {"clz", CB_CLZ, 1, C_INT, "u"},
