@@ -1090,9 +1090,10 @@ static void parameter_list(C99 *c, CType *fn) {
     c->at += 2;
     return;
   }
-  push_scope(c);
+  fn->parameters = push_scope(c);
   if (CURRENT_KIND(c) == C_TOK_NAME && !is_type_kind(c)) {
     identifier_parameters(c, fn);
+    pop_scope(c);
     return;
   }
   CVar *lengths = c->lengths;
@@ -1151,13 +1152,11 @@ static void parameter_list(C99 *c, CType *fn) {
     break;
   }
   c->in_parameters--;
-  if (CURRENT_KIND(c) != '{') {
-    /* No body follows (prototype or abstract declarator): the parameter
-     * scope ends here. For a definition the external-declaration caller
-     * pops it after the compound statement. */
-    pop_scope(c);
-    c->lengths = lengths; /* Nobody calculates those of its parameters. */
-  }
+  /* The body of a function sees its own parameters, not those of a function that it
+   * returns. So function_definition goes back to the scope of its type. */
+  pop_scope(c);
+  fn->lengths = c->lengths;
+  c->lengths = lengths;
 }
 
 /* A name for the length GIVEN of an array, which is calculated once, where the type is
@@ -3145,8 +3144,12 @@ static void function_definition(C99 *c, CScope *file_scope, CVar *var, CType *ty
   var->function = fn;
   c->function_name = fn->name;
   c->returns_status = 0;
+  if (type->parameters) {
+    c->scope = type->parameters;
+  }
   CStmt *lengths = NULL;
-  if (c->lengths) {
+  if (type->lengths) {
+    c->lengths = type->lengths;
     lengths = new_stmt(c, CS_DECL);
     declare_lengths(c, lengths);
   }

@@ -51,6 +51,10 @@ def adjacent_strings_output(package, output):
     return native_output(package, output, "tests/adjacent_strings.c")
 
 
+def function_results_output(package, output):
+    return native_output(package, output, "tests/function_results.c")
+
+
 def line_input_output(package, output):
     return native_output(package, output, "tests/line_input.c")
 
@@ -137,6 +141,7 @@ FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-static-values", "tests/static_values.c", static_values_output),
             ("c99-boolean-values", "tests/boolean_values.c", boolean_values_output),
             ("c99-adjacent-strings", "tests/adjacent_strings.c", adjacent_strings_output),
+            ("c99-function-results", "tests/function_results.c", function_results_output),
             ("c99-sha256-blocks", "tests/sha256_blocks.c", sha256_blocks_output),
             ("c99-short-moves", "tests/short_moves.c", short_moves_output),
             ("c99-numbered-fibers", "tests/numbered_fibers.c", numbered_fibers_output))

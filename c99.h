@@ -118,9 +118,11 @@ struct CType {
   size_t param_count;
   CRecord *record;
   CEnum *enumeration;
-  size_t align;    /* from an attribute, or 0 */
-  int unspecified; /* a function type with () instead of its parameters, or an array
-                      that says [0] */
+  size_t align;       /* from an attribute, or 0 */
+  int unspecified;    /* a function type with () instead of its parameters, or an array
+                         that says [0] */
+  CScope *parameters; /* of a function type: the names in its brackets, */
+  CVar *lengths;      /* and those lengths of arrays that they need */
   struct CExpr *length; /* of an array whose length the program calculates: a variable
                            without a name that gets it where the type is written */
 };
