@@ -2069,9 +2069,62 @@ static uint32_t atomic(Reader *r, CExpr *e) {
   return size < 4 ? narrow(r, type, result, size * 8, object->is_unsigned) : result;
 }
 
+/* The SSE2 operations exposed by linux/ziran_sse2.h. Check the signature even
+ * when the program calls the builtin directly, before assigning registers. */
+static uint32_t vector_value(Reader *r, CExpr *e) {
+  unsigned count = 2, input = MT_V128, result = MT_V128;
+  switch (e->integer) {
+  case MX_ZERO:
+    count = 0;
+    break;
+  case MX_SET1_8:
+    input = MT_I32;
+    count = 1;
+    break;
+  case MX_FIRST_32:
+  case MX_MASK_8:
+    result = MT_I32;
+    count = 1;
+    break;
+  case MX_SHUFFLE_32:
+    count = 1;
+    break;
+  case MX_EQUAL_8:
+  case MX_GREATER_8:
+  case MX_DISTANCE_8:
+  case MX_ADD_8:
+  case MX_SUB_8:
+  case MX_ADD_64:
+  case MX_OR:
+  case MX_AND:
+    break;
+  default:
+    refuse(r, e, "this vector operation");
+  }
+  if (e->length != count || e->type->kind != (result == MT_I32 ? C_INT : C_VECTOR) ||
+      e->number < 0 || e->number > (e->integer == MX_SHUFFLE_32 ? 255 : 0)) {
+    c99_error(r->c, e->line, e->file, "invalid vector operation");
+  }
+  uint32_t args[2] = {NONE, NONE};
+  unsigned at = 0;
+  for (CExpr *arg = e->args; arg; arg = arg->next) {
+    if (machine_type(arg->type) != input) {
+      c99_error(r->c, arg->line, arg->file, "invalid vector operand");
+    }
+    args[at++] = value(r, arg);
+  }
+  uint32_t to = fresh(r, result);
+  MachineOp *op = emit(r, MO_VECTOR, MT_V128, to, args[0], args[1]);
+  op->kind = (unsigned char)e->integer;
+  op->value = (int64_t)e->number;
+  return to;
+}
+
 static uint32_t builtin_value(Reader *r, CExpr *e) {
   CExpr *a = e->args, *b = a ? a->next : NULL;
   switch (e->op) {
+  case CB_VECTOR:
+    return vector_value(r, e);
   case CB_VA_START:
     emit(r, MO_VA_START, MT_VOID, NONE, value(r, a), NONE);
     return NONE;

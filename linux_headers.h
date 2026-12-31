@@ -11,6 +11,7 @@ static const char *const linux_folders[] = {
  * programs then take their plain C path and need no assembler. */
 static const char linux_definitions[] =
     "#define __ZIRAN__ 1\n"
+    "#define __ZIRAN_SSE2__ 1\n"
     "#define __STDC__ 1\n"
     "#define __STDC_VERSION__ 201112L\n"
     "#define __STDC_HOSTED__ 1\n"
