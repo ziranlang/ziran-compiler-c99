@@ -196,6 +196,25 @@ static inline media_status_t AImageReader_acquireLatestImage(AImageReader *r,
   return AImageReader_acquireNextImage(r, out);
 }
 
+static inline media_status_t
+AImageReader_acquireNextImageAsync(AImageReader *r, AImage **out, int *acquireFenceFd) {
+  if (!acquireFenceFd) {
+    return AMEDIA_ERROR_INVALID_PARAMETER;
+  }
+  media_status_t status = AImageReader_acquireNextImage(r, out);
+  if (status == AMEDIA_OK) {
+    /* CPU posts complete before the buffer enters the queue. */
+    *acquireFenceFd = -1;
+  }
+  return status;
+}
+
+static inline media_status_t AImageReader_acquireLatestImageAsync(AImageReader *r,
+                                                                  AImage **out,
+                                                                  int *acquireFenceFd) {
+  return AImageReader_acquireNextImageAsync(r, out, acquireFenceFd);
+}
+
 static inline void AImageReader_delete(AImageReader *r) {
   if (!r) {
     return;
