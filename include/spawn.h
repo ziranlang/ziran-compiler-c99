@@ -230,7 +230,16 @@ posix_spawn_file_actions_addfchdir_np(posix_spawn_file_actions_t *actions, int f
 
 static inline ssize_t __c_spawn_io(struct __c_endpoint *e, int op, int flags,
                                    void *buffer, size_t size) {
-  zx_value data = op == 3 ? zxv_bytes_from(buffer, size) : zxv_null();
+  /* Keep the pipe adapter usable in libraries linked into a DOM page.
+   * Both executors carry binary data in Uint8Array views. */
+  zx_value data = zxv_null();
+  if (op == 3) {
+    const unsigned char *bytes = buffer;
+    data = zxv_new_bytes(zxv_number(size));
+    for (size_t i = 0; i < size; i++) {
+      zxv_set(data, zxv_number(i), zxv_number(bytes[i]));
+    }
+  }
   zx_value result = __c_child_call(
       zxv_record("child", zxv_string("pipe"), "op", zxv_number(op), "pair",
                  e->process_handle, "end", zxv_number(flags & O_ACCMODE), "flags",
