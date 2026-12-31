@@ -530,6 +530,35 @@ void c99_lex_joined(C99 *, const char *, const char *, size_t, int);
 
 enum { C99_TEXT_LEFT, C99_TEXT_READ, C99_TEXT_BROKEN };
 
+#ifndef ZX_PORTABLE
+/* Keep the original module text for diagnostics. Only the batch owns joined
+ * lines and the choice between decoding tokens now or at module discovery. */
+static inline void c99_batch_start(Frontend *f, C99BatchInput *inputs, size_t count,
+                                   void (*split)(C99BatchInput *, size_t)) {
+  for (size_t i = 0; i < count; i++) {
+    C99BatchInput *input = inputs + i;
+    C99 *c = input->unit = source_alloc(&f->arena, sizeof *c);
+    c->frontend = f;
+    c99_frontend(c);
+    input->source.text =
+        c99_logical_lines(c, input->source.text, &input->source.length);
+  }
+  split(inputs, count);
+  if (count > 1 && inputs[0].read == C99_TEXT_READ) {
+    c99_batch_headers(inputs, count, split);
+  }
+}
+
+static inline void c99_batch_finish(C99BatchInput *input, SourceModule *module) {
+  C99 *c = input->unit;
+  c->module = module;
+  c->file = module->path;
+  c99_lex_joined(c, module->path, input->source.text, input->source.length,
+                 input->read);
+  c->file = NULL;
+}
+#endif
+
 /* Set by gpu/c99_tokens.c for --gpu. Appends the tokens of a text whose lines are
    joined and returns C99_TEXT_READ. After C99_TEXT_LEFT, c99_lex reads the text itself,
    and after C99_TEXT_BROKEN it reports the open quote or comment. */
