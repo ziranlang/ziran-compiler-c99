@@ -82,11 +82,20 @@ static inline int ttyname_r(int fd, char *buf, size_t size) {
     return errno;
   }
   struct __c_description *d = __c_get_fd(fd);
-  const char *name = d->terminal->master ? "/dev/ptmx" : d->terminal->peer;
-  if (strlen(name) >= size) {
+  zx_value result = zxv_call3(zxv_native("host.terminal"), zxv_number(18),
+                              d->terminal->handle, zxv_number(0));
+  if (__c_info_status(result) < 0) {
+    return errno;
+  }
+  zx_value name = zxv_get(result, zxv_number(1));
+  size_t length = (size_t)zxv_length(name);
+  if (length >= size) {
     return errno = ERANGE;
   }
-  strcpy(buf, name);
+  for (size_t i = 0; i < length; i++) {
+    buf[i] = (char)zxv_char_code(name, i);
+  }
+  buf[length] = 0;
   return 0;
 }
 
