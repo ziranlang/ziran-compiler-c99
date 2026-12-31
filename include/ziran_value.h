@@ -97,6 +97,12 @@ zx_value __zxv_value_service(const char *name);
 zx_value __zxv_native(const char *name);
 zx_value __zxv_json_parse_safe(zx_value text);
 zx_value __zxv_json_stringify(zx_value value);
+/* Application data uses string namespace/key pairs and string or number values. */
+zx_value __zxv_read_data(zx_value scope, zx_value key, zx_value initial);
+void __zxv_write_data(zx_value scope, zx_value key, zx_value value);
+/* Component conversion throws on malformed input. Use zx_protect for untrusted names. */
+zx_value __zxv_encode_component(zx_value text);
+zx_value __zxv_decode_component(zx_value text);
 double __zxv_now(void);
 zx_value __zxv_random_id(void);
 zx_value __zxv_local_time(double seconds);
@@ -212,6 +218,10 @@ zx_value __zxv_method3(zx_value receiver, const char *method, zx_value a, zx_val
 #define zxv_native __zxv_native
 #define zxv_json_parse_safe __zxv_json_parse_safe
 #define zxv_json_stringify __zxv_json_stringify
+#define zxv_read_data __zxv_read_data
+#define zxv_write_data __zxv_write_data
+#define zxv_encode_component __zxv_encode_component
+#define zxv_decode_component __zxv_decode_component
 #define zxv_now __zxv_now
 #define zxv_random_id __zxv_random_id
 #define zxv_local_time __zxv_local_time
