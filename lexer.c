@@ -40,7 +40,6 @@ static void grow_tokens(C99 *c) {
   if (!tokens) {
     zx_error("out of memory");
   }
-  memset(tokens + c->count, 0, (capacity - c->count) * sizeof *tokens);
   c->tokens = tokens;
   c->capacity_tokens = capacity;
 }
@@ -512,6 +511,11 @@ static size_t read_tokens(C99 *c, const char *path, const char *text, size_t len
       grow_tokens(c);
     }
     CTok *t = &c->tokens[c->count++];
+    /* A reused buffer can hold old literal and macro state. Initialize only
+     * the slots we consume, including the fields not set for punctuation. */
+    t->literal_kind = 0;
+    t->value.integer = 0;
+    t->hideset = NULL;
     t->line = c->line;
     t->column = i;
     t->blank = c99_blank_before(text, i);
@@ -820,18 +824,16 @@ void c99_lex_joined(C99 *c, const char *path, const char *text, size_t length,
     /* Reserve a typical token density, capped for large comments and strings. */
     if (!c->capacity_tokens && length >= 1024) {
       size_t capacity = length > 262144 ? 65536 : length / 4;
-      c->tokens = calloc(capacity, sizeof *c->tokens);
+      c->tokens = malloc(capacity * sizeof *c->tokens);
       if (!c->tokens) {
         zx_error("out of memory");
       }
       c->capacity_tokens = capacity;
-    } else if (c->count < c->capacity_tokens) {
-      /* A reused lexer may have rewound the token count. Keep its prefix and
-         clear stale literal and macro state across the unused range. */
-      memset(c->tokens + c->count, 0,
-             (c->capacity_tokens - c->count) * sizeof *c->tokens);
     }
     read_tokens(c, path, text, length, 0, SIZE_MAX);
+    if (c->count < c->capacity_tokens) {
+      memset(c->tokens + c->count, 0, sizeof *c->tokens);
+    }
     if (read == C99_TEXT_BROKEN) {
       zx_error("%s: the GPU found an open quote or comment that is not there", path);
     }
