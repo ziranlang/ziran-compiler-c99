@@ -50,7 +50,7 @@ struct CRecord {
   int is_union;
   int complete;
   size_t size, align;
-  unsigned char packed; /* attributes of C for Linux */
+  unsigned char packed;
   size_t least_align;
   CMember *members;
   CMember *fields; /* Named members, including promoted anonymous fields. */
@@ -501,8 +501,6 @@ struct C99 {
   int may_alias;          /* the file has the attribute of that name */
   CAttributes attributes; /* of the declaration that is being read */
   unsigned anonymous_count;
-  unsigned char pending_packed; /* attributes between `struct` and its tag */
-  size_t pending_align;
   uint64_t name_lookups, name_probes;
 };
 

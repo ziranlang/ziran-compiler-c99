@@ -208,9 +208,9 @@ static int attribute_start(C99 *c) {
   return CURRENT_KIND(c) == C_TOK_NAME && !strcmp(c->at[0]->text, "__attribute__");
 }
 
-/* These two host compiler hints have no effect on ZX layout or linkage.
- * Never discard arbitrary attributes, especially those changing the ABI. */
-static void declaration_hints(C99 *c) {
+/* A portable layout attribute is meaningful only on a record or member.
+ * Never silently discard an attribute that changes the ABI. */
+static void declaration_attributes(C99 *c, int layout) {
   if (c->linux_c) {
     linux_attributes(c);
     return;
@@ -222,7 +222,10 @@ static void declaration_hints(C99 *c) {
     do {
       const CTok *hint = c->at[0];
       expect(c, C_TOK_NAME, "attribute name");
-      if (strcmp(hint->text, "noinline") && strcmp(hint->text, "unused")) {
+      if (layout &&
+          (!strcmp(hint->text, "packed") || !strcmp(hint->text, "__packed__"))) {
+        c->attributes.packed = 1;
+      } else if (strcmp(hint->text, "noinline") && strcmp(hint->text, "unused")) {
         c99_error(c, hint->line, hint->file, "unsupported C attribute %s", hint->text);
       }
     } while (accept(c, ','));
@@ -566,7 +569,8 @@ static void record_fields(C99 *c, CRecord *record, size_t count, int promote) {
 }
 
 /* Parses one struct/union body after the keyword and optional tag. */
-static CRecord *record_specifier(C99 *c, int is_union, const char *tag) {
+static CRecord *record_specifier(C99 *c, int is_union, const char *tag,
+                                 const CAttributes *before) {
   CRecord *record = NULL;
   if (tag) {
     record = lookup_record(c, tag);
@@ -600,13 +604,12 @@ static CRecord *record_specifier(C99 *c, int is_union, const char *tag) {
     record->next = c->scope->records;
     c->scope->records = record;
   }
-  if (c->linux_c) {
-    record->packed |= c->pending_packed;
-    if (c->pending_align > record->least_align) {
-      record->least_align = c->pending_align;
-    }
-    c->pending_packed = 0;
-    c->pending_align = 0;
+  if (!c->linux_c && before->packed && CURRENT_KIND(c) != '{') {
+    c99_error(c, c->line, c->file, "packed requires a struct or union definition");
+  }
+  record->packed |= before->packed;
+  if (before->align > record->least_align) {
+    record->least_align = before->align;
   }
   if (accept(c, '{')) {
     if (record->complete) {
@@ -661,9 +664,7 @@ static CRecord *record_specifier(C99 *c, int is_union, const char *tag) {
           }
         }
         count++;
-        if (c->linux_c) {
-          linux_attributes(c);
-        }
+        declaration_attributes(c, 1);
         for (CType *t = member_type; c->linux_c && t->kind == C_ARRAY; t = t->base) {
           if (t->length) {
             c99_error(
@@ -689,14 +690,12 @@ static CRecord *record_specifier(C99 *c, int is_union, const char *tag) {
         break;
       }
     }
-    if (c->linux_c) {
-      /* What stands behind the brace says something about the type. */
-      c->attributes = (CAttributes){0};
-      linux_attributes(c);
-      record->packed |= c->attributes.packed;
-      if (c->attributes.align > record->least_align) {
-        record->least_align = c->attributes.align;
-      }
+    /* Attributes immediately after the brace also describe the record. */
+    c->attributes = (CAttributes){0};
+    declaration_attributes(c, 1);
+    record->packed |= c->attributes.packed;
+    if (c->attributes.align > record->least_align) {
+      record->least_align = c->attributes.align;
     }
     c->attributes = outside;
     c99_complete_record(c, record);
@@ -844,7 +843,7 @@ static CType *declaration_specifiers(C99 *c, int *thread_local_object) {
       continue;
     }
     if (k == C_TOK_NAME && attribute_start(c)) {
-      declaration_hints(c);
+      declaration_attributes(c, 0);
       continue;
     }
     if (k == C_KW_COMPLEX || k == C_KW_IMAGINARY) {
@@ -928,10 +927,8 @@ static CType *declaration_specifiers(C99 *c, int *thread_local_object) {
       c->at++;
       const char *tag = NULL;
       const CAttributes outside = c->attributes;
-      if (c->linux_c) {
-        c->attributes = (CAttributes){0};
-        linux_attributes(c);
-      }
+      c->attributes = (CAttributes){0};
+      declaration_attributes(c, 1);
       const CAttributes before = c->attributes;
       c->attributes = outside;
       if (CURRENT_KIND(c) == C_TOK_NAME) {
@@ -939,11 +936,7 @@ static CType *declaration_specifiers(C99 *c, int *thread_local_object) {
         c->at++;
       }
       record_type = c99_new_type(c, C_RECORD);
-      if (before.packed || before.align) {
-        c->pending_packed = before.packed;
-        c->pending_align = before.align;
-      }
-      record_type->record = record_specifier(c, k == C_KW_UNION, tag);
+      record_type->record = record_specifier(c, k == C_KW_UNION, tag, &before);
       continue;
     }
     if (k == C_KW_ENUM) {
@@ -1058,7 +1051,7 @@ static void identifier_parameters(C99 *c, CType *fn) {
       const char *name = NULL;
       CType *type = NULL;
       declarator(c, base, &name, &type);
-      declaration_hints(c);
+      declaration_attributes(c, 0);
       CVar *v = name ? scope_var(c, c->scope, name) : NULL;
       if (!name || !v || v->type || !type || type->kind == C_VOID) {
         c99_error(c, c->line, c->file, "invalid parameter declaration");
@@ -2928,7 +2921,7 @@ static void declaration(C99 *c, CStmt *block) {
     CType *type = NULL;
     c->attributes = specified;
     declarator(c, base, &name, &type);
-    declaration_hints(c);
+    declaration_attributes(c, 0);
     if (c->linux_c && type && (storage == 3 || c->attributes.vector_bytes)) {
       type = attributed_type(c, type);
     }
@@ -3163,7 +3156,7 @@ static void external_declaration(C99 *c) {
     CType *type = NULL;
     c->attributes = specified;
     declarator(c, base, &name, &type);
-    declaration_hints(c);
+    declaration_attributes(c, 0);
     if (c->linux_c && type && (storage == 3 || c->attributes.vector_bytes)) {
       type = attributed_type(c, type);
     }
