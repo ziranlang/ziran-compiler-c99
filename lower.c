@@ -1290,6 +1290,12 @@ static int value_machinery(const char *op, unsigned *id) {
 }
 
 static int constant_word(CExpr *expr, double *value);
+static int typed_comparison(int op);
+
+/* A condition consumes truth directly. Only a comparison used as a C value
+ * must materialize a numeric 0 or 1. Floating conditions still compare with
+ * zero explicitly because C treats NaN as true. */
+static uint32_t typed_condition(Emit *e, CExpr *expr);
 
 /* These operations expose ZX values to portable C without a provider ABI.
  * The opcodes and builtins are shared by the native and browser runners. */
@@ -1735,6 +1741,17 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
     c99_error(e->m->c, expr->line, expr->file,
               "invalid ZX value operation '%s' or argument count", op);
   }
+  if (!strcmp(op, "boolean")) {
+    double value;
+    if (constant_word(expr->args, &value)) {
+      return TEMP(e, BOOLEAN, value != 0);
+    }
+    /* A comparison already produces a ZX bool. Avoid converting it to a
+     * C int and branching to reconstruct the same boolean. */
+    if (expr->args->kind == CX_BINARY && typed_comparison(expr->args->op)) {
+      return typed_condition(e, expr->args);
+    }
+  }
   if (!strcmp(op, "builtin")) {
     double id = -1;
     if (!constant_word(expr->args, &id) || id < 0 ||
@@ -2003,10 +2020,6 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
   return result;
 }
 
-/* A condition consumes truth directly. Only a comparison used as a C value
- * must materialize a numeric 0 or 1. Floating conditions still compare with
- * zero explicitly because C treats NaN as true. */
-static uint32_t typed_condition(Emit *e, CExpr *expr);
 static void branch_unless(Emit *e, CExpr *expr, CWords *exits);
 static void patch_exits(Emit *e, CWords *exits, uint32_t target);
 

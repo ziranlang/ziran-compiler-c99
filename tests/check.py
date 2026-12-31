@@ -43,6 +43,10 @@ def static_values_output(package, output):
             "names first second\n")
 
 
+def boolean_values_output(package, output):
+    return "1 1 1 1\n3 1 1 1\n"
+
+
 def adjacent_strings_output(package, output):
     return native_output(package, output, "tests/adjacent_strings.c")
 
@@ -121,6 +125,7 @@ FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-spawn-child", "tests/spawn_child.c", spawn_child_output),
             ("c99-sys-wait", "tests/sys_wait.c", sys_wait_output),
             ("c99-static-values", "tests/static_values.c", static_values_output),
+            ("c99-boolean-values", "tests/boolean_values.c", boolean_values_output),
             ("c99-adjacent-strings", "tests/adjacent_strings.c", adjacent_strings_output),
             ("c99-sha256-blocks", "tests/sha256_blocks.c", sha256_blocks_output),
             ("c99-short-moves", "tests/short_moves.c", short_moves_output),
