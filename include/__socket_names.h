@@ -31,10 +31,31 @@ static inline struct __c_socket *__c_local_find(const struct __c_local_name *nam
   return NULL;
 }
 
+static inline int __c_tcp_address(struct __c_endpoint *e, const char *op,
+                                  const struct sockaddr *addr, socklen_t length) {
+  if (!addr) {
+    return __c_path_error(EFAULT);
+  }
+  if (length < sizeof(sa_family_t)) {
+    return __c_path_error(EINVAL);
+  }
+  size_t n = addr->sa_family == AF_INET ? sizeof(struct sockaddr_in)
+                                        : sizeof(struct sockaddr_in6);
+  if (length < n) {
+    return __c_path_error(EINVAL);
+  }
+  return __c_info_status(e->process_call(
+      zxv_record("child", zxv_string(op), "handle", e->process_handle, "arg",
+                 zxv_number(0), "data", zxv_bytes_from(addr, n))));
+}
+
 static inline int bind(int fd, const struct sockaddr *addr, socklen_t length) {
   struct __c_description *d = __c_socket_get(fd);
   if (!d) {
     return -1;
+  }
+  if (d->endpoint->process_call) {
+    return __c_tcp_address(d->endpoint, "tcp_bind", addr, length);
   }
   struct __c_socket *s = d->endpoint->socket;
   if (s->local.length > sizeof(sa_family_t)) {
@@ -71,6 +92,9 @@ static inline int listen(int fd, int backlog) {
   if (!d) {
     return -1;
   }
+  if (d->endpoint->process_call) {
+    return __c_tcp_cmd(d->endpoint, "tcp_listen", backlog);
+  }
   struct __c_socket *s = d->endpoint->socket;
   if (s->type == SOCK_DGRAM) {
     return __c_path_error(EOPNOTSUPP);
@@ -88,6 +112,9 @@ static inline int __connect(int fd, const struct sockaddr *addr, socklen_t lengt
   struct __c_description *d = __c_socket_get(fd);
   if (!d) {
     return -1;
+  }
+  if (d->endpoint->process_call) {
+    return __c_tcp_address(d->endpoint, "tcp_connect", addr, length);
   }
   struct __c_socket *s = d->endpoint->socket;
   if (s->type == SOCK_DGRAM && addr && length >= sizeof(sa_family_t) &&
@@ -170,6 +197,18 @@ static inline int accept4(int fd, struct sockaddr *addr, socklen_t *length, int 
   struct __c_socket *s = d->endpoint->socket;
   if (flags & ~(SOCK_CLOEXEC | SOCK_NONBLOCK)) {
     return __c_path_error(EINVAL);
+  }
+  if (d->endpoint->process_call) {
+    if (addr && !length) {
+      return __c_path_error(EFAULT);
+    }
+    int child = __c_tcp_open(d->endpoint, 0, flags);
+    if (child >= 0 && addr && getpeername(child, addr, length)) {
+      int error = errno;
+      close(child);
+      return __c_path_error(error);
+    }
+    return child;
   }
   if (s->type == SOCK_DGRAM) {
     return __c_path_error(EOPNOTSUPP);

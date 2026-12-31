@@ -71,6 +71,10 @@ def child_signal_output(package, output):
     return native_output(package, output, "tests/child_signal.c")
 
 
+def tcp_loopback_output(package, output):
+    return native_output(package, output, "tests/tcp_loopback.c")
+
+
 def pidfd_output(package, output):
     return native_output(package, output, "tests/pidfd.c")
 
@@ -120,6 +124,7 @@ FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-process-path", "tests/process_path.c", process_path_output),
             ("c99-pipe-size", "tests/pipe_size.c", pipe_size_output),
             ("c99-peer-credentials", "tests/peer_credentials.c", peer_credentials_output),
+            ("c99-tcp-loopback", "tests/tcp_loopback.c", tcp_loopback_output),
             ("c99-pidfd", "tests/pidfd.c", pidfd_output),
             ("c99-child-signal", "tests/child_signal.c", child_signal_output),
             ("c99-spawn-child", "tests/spawn_child.c", spawn_child_output),

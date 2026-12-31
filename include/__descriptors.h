@@ -314,6 +314,10 @@ static inline int fcntl(int fd, int cmd, ...) {
     __c_slots[fd].flags = arg & FD_CLOEXEC;
   } else {
     int change = O_APPEND | O_NONBLOCK;
+    if (d->endpoint && d->endpoint->socket && d->endpoint->process_call &&
+        __c_tcp_cmd(d->endpoint, "tcp_nonblock", arg & O_NONBLOCK)) {
+      return -1;
+    }
     if (d->terminal && __c_port_op(d->terminal, 16, arg) < 0) {
       return -1;
     }

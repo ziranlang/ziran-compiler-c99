@@ -84,12 +84,41 @@ static inline int __c_socket_new(int type, int flags) {
   return fd;
 }
 
+static inline int __c_tcp_open(struct __c_endpoint *listener, int domain, int flags) {
+  int fd = __c_socket_new(SOCK_STREAM, flags);
+  if (fd < 0) {
+    return -1;
+  }
+  struct __c_endpoint *e = __c_slots[fd].description->endpoint;
+  zx_value reply = listener ? listener->process_call(zxv_record(
+                                  "child", zxv_string("tcp_accept"), "handle",
+                                  listener->process_handle, "arg", zxv_number(0)))
+                            : __c_child_call(zxv_record("child", zxv_string("tcp_open"),
+                                                        "arg", zxv_number(domain)));
+  if (!__c_info_status(reply)) {
+    e->process_handle = zxv_get(reply, zxv_number(1));
+    e->process_call = __c_child_call;
+    if (!(flags & SOCK_NONBLOCK) || !__c_tcp_cmd(e, "tcp_nonblock", 1)) {
+      return fd;
+    }
+  }
+  int error = errno;
+  close(fd);
+  return __c_path_error(error);
+}
+
 static inline int __socket(int domain, int type, int protocol) {
   int flags = type & (SOCK_NONBLOCK | SOCK_CLOEXEC);
   type &= ~flags;
   /* Linux rejects values above SOCK_PACKET before family dispatch. */
   if (type < 0 || type > 10) {
     return __c_path_error(EINVAL);
+  }
+  if ((domain == AF_INET || domain == AF_INET6) && type == SOCK_STREAM) {
+    if (protocol && protocol != IPPROTO_TCP) {
+      return __c_path_error(EPROTONOSUPPORT);
+    }
+    return __c_tcp_open(NULL, domain, flags);
   }
   if (domain != AF_UNIX) {
     return __c_path_error(EAFNOSUPPORT);
@@ -136,6 +165,9 @@ static inline int socketpair(int domain, int type, int protocol, int pair[2]) {
   if (!pair) {
     return __c_path_error(EFAULT);
   }
+  if (domain == AF_INET || domain == AF_INET6) {
+    return __c_path_error(EOPNOTSUPP);
+  }
   int a = socket(domain, type, protocol);
   if (a < 0) {
     return -1;
@@ -166,6 +198,9 @@ static inline int shutdown(int fd, int how) {
   }
   struct __c_endpoint *e = d->endpoint;
   struct __c_socket *s = e->socket;
+  if (e->process_call) {
+    return __c_tcp_cmd(e, "tcp_shutdown", how);
+  }
   if (how != SHUT_WR) {
     s->read_closed = 1;
     e->readable++;
@@ -194,6 +229,21 @@ static inline int __c_socket_name(int fd, struct sockaddr *addr, socklen_t *leng
     return -1;
   }
   struct __c_socket *s = d->endpoint->socket;
+  if (d->endpoint->process_call) {
+    if (!addr || !length) {
+      return __c_path_error(EFAULT);
+    }
+    struct __c_endpoint *e = d->endpoint;
+    int n = __c_tcp_copy(
+        e->process_call(zxv_record("child", zxv_string("tcp_name"), "handle",
+                                   e->process_handle, "arg", zxv_number(peer))),
+        addr, *length);
+    if (n < 0) {
+      return -1;
+    }
+    *length = n;
+    return 0;
+  }
   if (peer && !s->connected) {
     return __c_path_error(ENOTCONN);
   }
@@ -232,6 +282,26 @@ static inline int getsockopt(int fd, int level, int option, void *value,
   struct __c_description *d = __c_socket_get(fd);
   if (!d) {
     return -1;
+  }
+  struct __c_endpoint *e = d->endpoint;
+  if (e->process_call) {
+    if (!length || (!value && *length)) {
+      return __c_path_error(EFAULT);
+    }
+    zx_value reply = e->process_call(
+        zxv_record("child", zxv_string("tcp_getopt"), "handle", e->process_handle,
+                   "arg", zxv_number(level), "option", zxv_number(option)));
+    if (__c_info_status(reply)) {
+      return -1;
+    }
+    int result = __c_info_field(reply, 1);
+    if (*length > sizeof result) {
+      *length = sizeof result;
+    }
+    if (*length) {
+      memcpy(value, &result, *length);
+    }
+    return 0;
   }
   if (level != SOL_SOCKET) {
     return __c_path_error(EOPNOTSUPP);
@@ -285,6 +355,21 @@ static inline int setsockopt(int fd, int level, int option, const void *value,
   struct __c_description *d = __c_socket_get(fd);
   if (!d) {
     return -1;
+  }
+  struct __c_endpoint *e = d->endpoint;
+  if (e->process_call) {
+    if (length < sizeof(int)) {
+      return __c_path_error(EINVAL);
+    }
+    if (!value) {
+      return __c_path_error(EFAULT);
+    }
+    int setting;
+    memcpy(&setting, value, sizeof setting);
+    return __c_info_status(e->process_call(
+        zxv_record("child", zxv_string("tcp_setopt"), "handle", e->process_handle,
+                   "arg", zxv_number(level), "option", zxv_number(option), "setting",
+                   zxv_number(setting))));
   }
   if (level != SOL_SOCKET) {
     return __c_path_error(EOPNOTSUPP);

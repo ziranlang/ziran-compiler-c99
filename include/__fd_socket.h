@@ -82,7 +82,12 @@ static inline void __c_packet_pop(struct __c_socket *s) {
 struct __c_socket *__c_bindings;
 unsigned __c_autobind;
 
+#include <__inet_socket.h>
+
 static inline void __c_socket_close(struct __c_socket *s) {
+  if (s->owner->process_call) {
+    __c_tcp_cmd(s->owner, "tcp_close", 0);
+  }
   struct __c_socket **link = &__c_bindings;
   while (*link && *link != s) {
     link = &(*link)->bound_next;
@@ -129,6 +134,12 @@ static inline ssize_t __c_socket_send_control(struct __c_description *d,
                                               struct __c_endpoint *dest,
                                               struct __c_rights **rights) {
   struct __c_socket *s = d->endpoint->socket;
+  if (d->endpoint->process_call) {
+    if (rights && *rights) {
+      return __c_path_error(EOPNOTSUPP);
+    }
+    return __c_tcp_io(d->endpoint, (void *)data, size, flags, 1);
+  }
   struct __c_endpoint *peer = dest ? dest : s->peer;
   if (peer && s->type == __C_DGRAM && peer->socket->peer &&
       peer->socket->peer != d->endpoint) {
@@ -203,6 +214,9 @@ static inline ssize_t __c_socket_recv_control(struct __c_description *d, void *d
                                               struct __c_rights **rights) {
   struct __c_endpoint *e = d->endpoint;
   struct __c_socket *s = e->socket;
+  if (e->process_call) {
+    return __c_tcp_io(e, data, size, flags, 0);
+  }
   if (!s->connected && s->type != __C_DGRAM) {
     return __c_path_error(EINVAL);
   }
