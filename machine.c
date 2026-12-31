@@ -2011,6 +2011,24 @@ static uint32_t change(Reader *r, CExpr *e, int op, CExpr *by, int keep_old) {
   return keep_old ? old : kept;
 }
 
+/* One of two small structs. A copy of it can stay in registers, and so can the two,
+ * which they could not if this gave the address of one. */
+static uint32_t chosen_struct(Reader *r, CExpr *e, uint32_t yes, uint32_t no,
+                              uint32_t done) {
+  Place p = object_place(new_object(r, e->type, 0), e->type);
+  condition(r, e->a, yes, no);
+  place_label(r, yes);
+  uint32_t from = value(r, e->b);
+  copy_struct(r, address_of(r, &p, 0), from, e->b->type);
+  jump(r, done);
+  place_label(r, no);
+  from = value(r, e->c);
+  copy_struct(r, address_of(r, &p, 0), from, e->c->type);
+  jump(r, done);
+  place_label(r, done);
+  return address_of(r, &p, 0);
+}
+
 /* E as a register that holds 0 or 1, or either of two values. */
 static uint32_t chosen(Reader *r, CExpr *e) {
   unsigned type = machine_type(e->type);
@@ -2036,6 +2054,9 @@ static uint32_t chosen(Reader *r, CExpr *e) {
     place_label(r, yes);
     emit(r, MO_COPY, type, to, convert(r, a, e->a->type, e->type, e), NONE);
   } else {
+    if (is_struct(e->type) && c99_sizeof(r->c, e->type) <= 16) {
+      return chosen_struct(r, e, yes, no, done);
+    }
     condition(r, e->a, yes, no);
     place_label(r, yes);
     uint32_t a = value(r, e->b);
