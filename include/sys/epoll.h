@@ -106,6 +106,38 @@ static inline int __c_epoll_pwait(int fd, struct epoll_event *out, int maximum,
   if (!out) {
     return __c_path_error(EFAULT);
   }
+  /* A promoted pipe or pidfd can wake the image independently of local
+   * channels. Poll their open descriptions together, even if a watched
+   * number has been closed and reused while an alias remains open. */
+  zx_value (*process_call)(zx_value) = NULL;
+  zx_value requests = zxv_undefined(), reply = zxv_undefined();
+  unsigned index = 0;
+  int local = 0;
+  for (struct __c_watch *w = queue->watches; w; w = w->next) {
+    if (w->disabled) {
+      continue;
+    }
+    struct __c_endpoint *e = w->target->endpoint;
+    if (e->process_call) {
+      if (!process_call) {
+        process_call = e->process_call;
+        requests = zxv_array();
+      }
+      __c_process_watch(requests, w->target, (short)w->events);
+    }
+  }
+  if (process_call) {
+    for (struct __c_watch *w = queue->watches; w; w = w->next) {
+      if (!w->target->endpoint->process_call && __c_watch_ready(w)) {
+        local = 1;
+        break;
+      }
+    }
+    if (__c_process_poll(process_call, requests, __c_timer_limit(d, POLLIN, -1),
+                         timeout, mask, local, &reply) < 0) {
+      return -1;
+    }
+  }
   int count = 0;
   struct __c_watch *delivered = NULL;
   struct __c_watch **tail = &delivered;
@@ -114,7 +146,17 @@ static inline int __c_epoll_pwait(int fd, struct epoll_event *out, int maximum,
 scan:
   while (*p && count < maximum) {
     struct __c_watch *w = *p;
-    unsigned ready = __c_watch_ready(w);
+    unsigned ready;
+    if (!w->disabled && w->target->endpoint->process_call) {
+      ready = (unsigned)__c_info_field(reply, index++);
+      if (w->events & EPOLLET) {
+        unsigned prior = w->seen_read;
+        w->seen_read = ready;
+        ready &= ~prior;
+      }
+    } else {
+      ready = __c_watch_ready(w);
+    }
     if (!ready) {
       p = &w->next;
       continue;
@@ -123,14 +165,19 @@ scan:
     memcpy(&out[count].data, &w->data, sizeof w->data);
     count++;
     w->disabled = (w->events & EPOLLONESHOT) != 0;
-    w->seen_read = w->target->endpoint->readable;
-    w->seen_write = w->target->endpoint->writable;
+    if (!w->target->endpoint->process_call) {
+      w->seen_read = w->target->endpoint->readable;
+      w->seen_write = w->target->endpoint->writable;
+    }
     *p = w->next;
     w->next = NULL;
     *tail = w;
     tail = &w->next;
   }
   if (!count) {
+    if (process_call) {
+      return mask && __c_interrupt_mask(*mask) ? __c_path_error(EINTR) : 0;
+    }
     if (waited) {
       return 0;
     }

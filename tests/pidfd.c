@@ -4,6 +4,7 @@
 #include <poll.h>
 #include <spawn.h>
 #include <stdio.h>
+#include <sys/epoll.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <sys/timerfd.h>
@@ -43,6 +44,12 @@ int main(void) {
   }
   int fd = (int)syscall(SYS_pidfd_open, pid, 0);
   CHECK(fd >= 0 && fcntl(fd, F_GETFD) == FD_CLOEXEC);
+  int queue = epoll_create1(EPOLL_CLOEXEC);
+  struct epoll_event event = {0};
+  event.events = EPOLLIN;
+  event.data.fd = fd;
+  CHECK(queue >= 0 && !epoll_ctl(queue, EPOLL_CTL_ADD, fd, &event));
+  CHECK(epoll_wait(queue, &event, 1, 0) == 0);
   int alias = dup(fd);
   CHECK(alias >= 0 && !close(fd));
   struct pollfd fds[] = {{alias, POLLIN, 0},
@@ -62,6 +69,9 @@ int main(void) {
   char buf[3];
   CHECK(read(output[0], buf, 3) == 3);
   CHECK(write(input[1], "y\n", 2) == 2);
+  CHECK(epoll_wait(queue, &event, 1, 2000) == 1 && event.data.fd == fd &&
+        (event.events & EPOLLIN));
+  CHECK(epoll_wait(queue, &event, 1, 0) == 1);
   CHECK(poll(fds, 1, -1) == 1 && (fds[0].revents & POLLIN));
   CHECK(write(local[1], "z", 1) == 1);
   CHECK(poll(fds, 3, 0) == 3 && (fds[1].revents & POLLHUP));
@@ -71,7 +81,9 @@ int main(void) {
 #ifdef ZIRAN_C99_SYS_SYSCALL_H
   CHECK(syscall(SYS_pidfd_open, pid, 0) == -1 && errno == ECHILD);
 #endif
+  CHECK(epoll_wait(queue, &event, 1, 0) == 1 && (event.events & EPOLLHUP));
   CHECK(!close(alias));
+  CHECK(epoll_wait(queue, &event, 1, 0) == 0 && !close(queue));
   CHECK(poll(fds, 1, 0) == 1 && fds[0].revents == POLLNVAL);
   CHECK(close(alias) == -1 && errno == EBADF);
   CHECK(!close(input[1]) && !close(output[0]) && !close(local[0]) && !close(local[1]));

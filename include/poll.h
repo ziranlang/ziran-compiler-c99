@@ -229,6 +229,39 @@ static inline int __c_wait_finish(int result, struct timespec *timeout,
   return result;
 }
 
+static inline void __c_process_watch(zx_value requests, struct __c_description *d,
+                                     short events) {
+  struct __c_endpoint *e = d->endpoint;
+  int end = e->kind == __C_PIDFD ? -1 : (d->flags & O_ACCMODE);
+  zxv_append(requests, zxv_record("handle", e->process_handle, "end", zxv_number(end),
+                                  "events", zxv_number(events)));
+}
+
+static inline int __c_process_poll(zx_value (*process_call)(zx_value),
+                                   zx_value requests, int64_t limit,
+                                   const struct timespec *timeout,
+                                   const sigset64_t *mask, int ready, zx_value *out) {
+  /* Sample host descriptors even when a local descriptor is ready. A
+   * guest timer can shorten the one kernel wait, never extend it. */
+  int64_t ns = timeout ? __c_timer_ns(timeout) : -1;
+  if (limit >= 0 && (ns < 0 || limit < ns)) {
+    ns = limit;
+  }
+  if (ready || (mask && ((__c_pending.words[0] & ~mask->words[0]) ||
+                         (__c_pending.words[1] & ~mask->words[1])))) {
+    ns = 0;
+  }
+  struct timespec delay = __c_timer_split(ns < 0 ? 0 : ns);
+  zx_value reply = process_call(zxv_record(
+      "child", zxv_string("poll"), "items", requests, "seconds",
+      zxv_number(ns < 0 ? -1 : delay.tv_sec), "nanos", zxv_number(delay.tv_nsec)));
+  if (__c_info_status(reply) < 0) {
+    return -1;
+  }
+  *out = zxv_get(reply, zxv_number(1));
+  return 0;
+}
+
 static inline int __c_poll_once(struct pollfd *items, nfds_t count,
                                 const struct timespec *timeout,
                                 const sigset64_t *mask) {
@@ -267,10 +300,7 @@ scan:
             process_call = e->process_call;
             requests = zxv_array();
           }
-          int end = e->kind == __C_PIDFD ? -1 : (d->flags & O_ACCMODE);
-          zxv_append(requests,
-                     zxv_record("handle", e->process_handle, "end", zxv_number(end),
-                                "events", zxv_number(items[i].events)));
+          __c_process_watch(requests, d, items[i].events);
         }
       } else {
         flags = d ? (__c_ready(d) & (items[i].events | POLLERR | POLLHUP)) : POLLNVAL;
@@ -282,24 +312,10 @@ scan:
     }
   }
   if (process_call && !waited) {
-    /* Sample host descriptors even when a local descriptor is ready. A
-     * guest timer can shorten the one kernel wait, never extend it. */
-    int64_t ns = timeout ? __c_timer_ns(timeout) : -1;
-    if (limit >= 0 && (ns < 0 || limit < ns)) {
-      ns = limit;
-    }
-    if (ready || (mask && ((__c_pending.words[0] & ~mask->words[0]) ||
-                           (__c_pending.words[1] & ~mask->words[1])))) {
-      ns = 0;
-    }
-    struct timespec delay = __c_timer_split(ns < 0 ? 0 : ns);
-    reply = process_call(zxv_record("child", zxv_string("poll"), "items", requests,
-                                    "seconds", zxv_number(ns < 0 ? -1 : delay.tv_sec),
-                                    "nanos", zxv_number(delay.tv_nsec)));
-    if (__c_info_status(reply) < 0) {
+    if (__c_process_poll(process_call, requests, limit, timeout, mask, ready, &reply) <
+        0) {
       return -1;
     }
-    reply = zxv_get(reply, zxv_number(1));
     ready = 0;
     waited = 1;
     goto scan;
