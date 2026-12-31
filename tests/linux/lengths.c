@@ -55,6 +55,15 @@ static long keeps(int n, int a[static n][n + 1]) {
   return sum;
 }
 
+/* The operand of sizeof is evaluated if its type has a variable length, and only then.
+ */
+static long sizes(int n, int a[n][n + 1]) {
+  int i = 0, fixed[3][4] = {{0}};
+  long sum = (long)sizeof a[i++];
+  sum = sum * 1000 + (long)sizeof *(calls++, a + i++) + (long)sizeof(a[i++][0]);
+  return sum * 100 + (long)sizeof fixed[i++] + (long)sizeof a[i][n] + i;
+}
+
 static long cube(int x, int y, int z, short a[x][y][z]) {
   unsigned long sum = 0;
   for (int i = 0; i < x; i++) {
@@ -121,6 +130,8 @@ int main(void) {
     grid[i / 7][i % 7] = i;
   }
   printf("%ld", keeps(6, grid));
+  printf(" %d\n", calls);
+  printf("%ld", sizes(6, grid));
   printf(" %d\n", calls);
   short small[2][3][4];
   for (int i = 0; i < 24; i++) {

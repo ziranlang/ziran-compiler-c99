@@ -1197,6 +1197,15 @@ static void declare_lengths(C99 *c, CStmt *block) {
   c->lengths = NULL;
 }
 
+/* A, B */
+static CExpr *one_after_other(C99 *c, CExpr *a, CExpr *b) {
+  CExpr *comma = new_expr(c, CX_COMMA);
+  comma->a = a;
+  comma->b = b;
+  comma->type = b->type;
+  return comma;
+}
+
 /* E, which has a type with the lengths since OUTER, after these are calculated. */
 static CExpr *after_lengths(C99 *c, CVar *outer, CExpr *e) {
   if (c->lengths) {
@@ -2095,7 +2104,8 @@ static CExpr *unary_expression(C99 *c) {
                   "sizeof cannot be applied to a bit-field");
       }
       if (c99_is_variable(operand->type)) {
-        return variable_size(c, operand->type);
+        /* Only here C evaluates the operand. */
+        return one_after_other(c, operand, variable_size(c, operand->type));
       }
       e->integer = (unsigned long long)c99_sizeof(c, operand->type);
     }
@@ -2589,12 +2599,7 @@ static CExpr *expression(C99 *c) {
   CExpr *e = assignment_expression(c);
   while (CURRENT_KIND(c) == ',') {
     c->at++;
-    CExpr *right = assignment_expression(c);
-    CExpr *comma = new_expr(c, CX_COMMA);
-    comma->a = e;
-    comma->b = right;
-    comma->type = right->type;
-    e = comma;
+    e = one_after_other(c, e, assignment_expression(c));
   }
   return e;
 }
