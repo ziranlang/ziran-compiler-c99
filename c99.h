@@ -312,6 +312,7 @@ struct CExpr {
   CExpr *a, *b, *c;
   CExpr *args;
   SourceModule *import;
+  const char *resource_path;
   CExpr *next;
   CFn *bound_target;
   size_t line;

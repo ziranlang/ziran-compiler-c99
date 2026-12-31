@@ -1,6 +1,7 @@
 #include "c99.h"
 #include "scope_lookup.h"
 #include "../../core/profile.h"
+#include "../../driver/web/resource_mime.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1773,7 +1774,19 @@ static CExpr *postfix(C99 *c, CExpr *e) {
           c99_error(c, call->line, call->file, "imports require string literals");
         }
         const char *name = source_text(&c->frontend->arena, path->text, path->length);
-        if (c->import_tail) {
+        /* Binary files have no module initializer or source to batch. */
+        if (binary_resource_mime(name)) {
+          CExpr *key = path->next;
+          if (side_effect || key->length != 7 || memcmp(key->text, "default", 7)) {
+            c99_error(c, call->line, call->file, "resources use a default import");
+          }
+          Node request = {.kind = N_IMPORT, .source = &c->module->source};
+          call->resource_path = frontend_asset_path(c->frontend, &request, name);
+          if (!binary_resource_mime(call->resource_path)) {
+            c99_error(c, call->line, call->file, "expected a binary resource: %s",
+                      name);
+          }
+        } else if (c->import_tail) {
           CImportCall *item = source_alloc(&c->frontend->arena, sizeof *item);
           *item = (CImportCall){.name = name, .call = call};
           *c->import_tail = item;

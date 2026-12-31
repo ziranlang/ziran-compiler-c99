@@ -1323,7 +1323,7 @@ static int pure_export_value(C99 *c, CExpr *x) {
     }
     const char *name = x->a->text;
     if (!strcmp(name, "__zxv_import")) {
-      return x->import != NULL;
+      return x->import != NULL || x->resource_path != NULL;
     }
     if (strcmp(name, "__zxv_callback") && strcmp(name, "__zxv_bind") &&
         strcmp(name, "__zxv_bind_method") && strcmp(name, "__zxv_number") &&
@@ -1483,6 +1483,11 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
       words_free(&pair);
     }
     return result;
+  }
+  if (expr->resource_path) {
+    SourceAsset *asset = frontend_asset(e->m->c->frontend, &e->m->c->module->source, 0,
+                                        expr->resource_path, 0, 0);
+    return TEMP(e, RESOURCE, asset->index);
   }
   if (expr->import) {
     if (!strcmp(op, "load")) {
