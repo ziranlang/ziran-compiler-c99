@@ -1095,6 +1095,9 @@ static void parameter_list(C99 *c, CType *fn) {
     identifier_parameters(c, fn);
     return;
   }
+  CVar *lengths = c->lengths;
+  c->lengths = NULL;
+  c->in_parameters++;
   for (;;) {
     if (accept(c, ')')) {
       break;
@@ -1147,12 +1150,88 @@ static void parameter_list(C99 *c, CType *fn) {
     expect(c, ')', "')' or ','");
     break;
   }
+  c->in_parameters--;
   if (CURRENT_KIND(c) != '{') {
     /* No body follows (prototype or abstract declarator): the parameter
      * scope ends here. For a definition the external-declaration caller
      * pops it after the compound statement. */
     pop_scope(c);
+    c->lengths = lengths; /* Nobody calculates those of its parameters. */
   }
+}
+
+/* A name for the length GIVEN of an array, which is calculated once, where the type is
+ * written: a later change of what is in GIVEN does not change the array. */
+static CExpr *array_length(C99 *c, CExpr *given) {
+  CVar *var = node_memory(c, sizeof *var);
+  *var = (CVar){.name = "<length>",
+                .type = c99_int_type(C_ULONG),
+                .init = cast_expr(c, given, c99_int_type(C_ULONG)),
+                .slot = -1,
+                .line = given->line,
+                .file = given->file,
+                .unit = c};
+  CVar **end = &c->lengths;
+  while (*end) {
+    end = &(*end)->next;
+  }
+  *end = var;
+  CExpr *e = new_expr(c, CX_NAME);
+  e->text = var->name;
+  e->type = var->type;
+  e->cast = (CType *)var;
+  return e;
+}
+
+/* Adds the variables of c->lengths to BLOCK, from which on they are known. */
+static void declare_lengths(C99 *c, CStmt *block) {
+  CStmt **end = &block->list;
+  while (*end) {
+    end = &(*end)->next;
+  }
+  for (CVar *var = c->lengths; var; var = var->next) {
+    CStmt *entry = new_stmt(c, CS_DECL);
+    entry->expr = (CExpr *)var;
+    *end = entry;
+    end = &entry->next;
+  }
+  c->lengths = NULL;
+}
+
+/* E, which has a type with the lengths since OUTER, after these are calculated. */
+static CExpr *after_lengths(C99 *c, CVar *outer, CExpr *e) {
+  if (c->lengths) {
+    CStmt *all = new_stmt(c, CS_BLOCK), *last = new_stmt(c, CS_EXPR);
+    all->list = new_stmt(c, CS_DECL);
+    declare_lengths(c, all->list);
+    all->list->next = last;
+    last->expr = e;
+    CExpr *statements = new_expr(c, CX_STATEMENTS);
+    statements->body = all;
+    statements->type = e->type;
+    e = statements;
+  }
+  c->lengths = outer;
+  return e;
+}
+
+/* The size of T, which only the running program knows, as an expression. */
+static CExpr *variable_size(C99 *c, CType *t) {
+  CExpr *count = t->length;
+  if (!count) {
+    count = new_expr(c, CX_INT);
+    count->type = c99_int_type(C_ULONG);
+    count->integer = c99_is_variable(t) ? t->count : c99_sizeof(c, t);
+  }
+  if (!c99_is_variable(t)) {
+    return count;
+  }
+  CExpr *size = new_expr(c, CX_BINARY);
+  size->op = '*';
+  size->a = count;
+  size->b = variable_size(c, t->base);
+  size->type = count->type;
+  return size;
 }
 
 /* Declarator: pointers, then direct-declarator. Fills name (NULL for abstract
@@ -1169,17 +1248,24 @@ static CType *type_suffix(C99 *c, CType *base) {
            (CURRENT_KIND(c) == C_KW_STATIC || qualifier_token(CURRENT_KIND(c)))) {
       consume(c); /* of a parameter, which is a pointer anyway */
     }
-    if (CURRENT_KIND(c) != ']') {
+    if (c->linux_c && c->in_parameters && CURRENT_KIND(c) == '*' &&
+        c->at[1]->kind == ']') {
+      consume(c); /* of any length, in a function without its body */
+    } else if (CURRENT_KIND(c) != ']') {
       CExpr *given = constant_expression(c);
       long long bound = 0;
-      if (c->linux_c && c->function_name && !known_number(c, given)) {
-        length = given;
+      if (c->linux_c && (c->function_name || c->in_parameters) &&
+          !known_number(c, given)) {
+        if (!c99_is_integer(given->type)) {
+          c99_error(c, given->line, given->file, "array size requires an integer");
+        }
+        length = array_length(c, given);
       } else {
         bound = const_int(c, given);
         empty = c->linux_c && !bound;
       }
       if (length) {
-        /* known when the program gets here */
+        /* The program calculates it when it gets here. */
       } else if (bound <= 0 && !empty) {
         c99_error(c, c->line, c->file, "array size must be positive");
       }
@@ -1966,6 +2052,8 @@ static CExpr *unary_expression(C99 *c) {
     }
     if (type_operand) {
       c->at++;
+      CVar *lengths = c->lengths;
+      c->lengths = NULL;
       CType *base = parse_type_name(c);
       if (!base) {
         c99_error(c, c->line, c->file, "type name expected");
@@ -1985,9 +2073,12 @@ static CExpr *unary_expression(C99 *c) {
           c99_error(c, e->line, e->file, "_Alignof requires a complete object type");
         }
         e->integer = c99_align(abstract);
+      } else if (c99_is_variable(abstract)) {
+        return after_lengths(c, lengths, variable_size(c, abstract));
       } else {
         e->integer = (unsigned long long)c99_sizeof(c, abstract);
       }
+      c->lengths = lengths;
     } else if (alignment && c->linux_c) {
       CExpr *of = unary_expression(c);
       CMember *member = of->kind == CX_MEMBER ? (CMember *)of->b : NULL;
@@ -2003,6 +2094,9 @@ static CExpr *unary_expression(C99 *c) {
       if (operand->kind == CX_MEMBER && ((CMember *)operand->b)->bit_field) {
         c99_error(c, operand->line, operand->file,
                   "sizeof cannot be applied to a bit-field");
+      }
+      if (c99_is_variable(operand->type)) {
+        return variable_size(c, operand->type);
       }
       e->integer = (unsigned long long)c99_sizeof(c, operand->type);
     }
@@ -2054,6 +2148,8 @@ static CExpr *cast_expression(C99 *c) {
     const CTok **saved = c->at;
     size_t saved_line = c->line;
     const char *saved_file = c->file;
+    CVar *lengths = c->lengths;
+    c->lengths = NULL;
     c->at++;
     CType *base = parse_type_name(c);
     const char *unused = NULL;
@@ -2086,7 +2182,7 @@ static CExpr *cast_expression(C99 *c) {
           linux_convert(c, operand, target);
         }
         e->a = operand;
-        return e;
+        return after_lengths(c, lengths, e);
       }
       CType *source = operand->type;
       if (c99_is_arithmetic(target) && c99_is_arithmetic(source)) {
@@ -2935,6 +3031,7 @@ static void declaration(C99 *c, CStmt *block) {
     if (!name) {
       c99_error(c, line, file, "declaration name expected");
     }
+    declare_lengths(c, block);
     CVar *visible = storage == 2 ? lookup(c, name) : NULL;
     if (c->linux_c && storage == 2) {
       CVar *here = scope_var(c, c->scope, name);
@@ -3048,7 +3145,16 @@ static void function_definition(C99 *c, CScope *file_scope, CVar *var, CType *ty
   var->function = fn;
   c->function_name = fn->name;
   c->returns_status = 0;
+  CStmt *lengths = NULL;
+  if (c->lengths) {
+    lengths = new_stmt(c, CS_DECL);
+    declare_lengths(c, lengths);
+  }
   fn->body = compound_statement(c);
+  if (lengths) {
+    lengths->next = fn->body->list;
+    fn->body->list = lengths;
+  }
   if (c->returns_status && !strcmp(fn->name, "main")) {
     c->separate_main = 1;
   }

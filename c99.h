@@ -121,7 +121,8 @@ struct CType {
   size_t align;    /* from an attribute, or 0 */
   int unspecified; /* a function type with () instead of its parameters, or an array
                       that says [0] */
-  struct CExpr *length; /* of an array whose length the program calculates */
+  struct CExpr *length; /* of an array whose length the program calculates: a variable
+                           without a name that gets it where the type is written */
 };
 
 /* Token kinds: punctuation is its literal character code; keywords start at
@@ -486,6 +487,8 @@ struct C99 {
   size_t line;
   const char *file;
   CVar *return_slot;
+  CVar *lengths;            /* of the array types that were just read, in their order */
+  int in_parameters;        /* reads the parameters of a function */
   CScope *file_scope;       /* set by c99_parse; lowering walks it for globals */
   CAnnotation *annotations; /* declared-type markers in source order */
   int declared_public;      /* zxv_declared_public seen in the module initializer */
@@ -591,6 +594,8 @@ int c99_is_wide_integer(CType *t);
 int c99_number_token(CTok *t);
 int c99_is_arithmetic(CType *t);
 int c99_is_scalar(CType *t);
+/* Whether only the running program knows the size of T. */
+int c99_is_variable(const CType *t);
 size_t c99_width(CType *t);
 size_t c99_align(CType *t);
 size_t c99_sizeof(C99 *c, CType *t);

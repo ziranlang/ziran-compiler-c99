@@ -58,6 +58,13 @@ int c99_is_wide_integer(CType *t) {
   return c99_is_integer(t) && c99_width(t) == 8;
 }
 
+int c99_is_variable(const CType *t) {
+  while (t->kind == C_ARRAY && !t->length) {
+    t = t->base;
+  }
+  return t->kind == C_ARRAY;
+}
+
 int c99_is_scalar(CType *t) {
   return c99_is_arithmetic(t) || t->kind == C_POINTER || t->kind == C_VALUE;
 }

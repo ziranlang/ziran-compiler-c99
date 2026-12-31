@@ -213,6 +213,27 @@ static size_t size_of(Reader *r, CType *type) {
   return type->kind == C_VOID || type->kind == C_FUNCTION ? 1 : c99_sizeof(r->c, type);
 }
 
+static uint32_t wide_value(Reader *r, CExpr *e);
+
+/* The size of TYPE in a register, also if only the running program knows it. */
+static uint32_t size_value(Reader *r, CType *type) {
+  if (!c99_is_variable(type)) {
+    return constant(r, MT_I64, (int64_t)size_of(r, type));
+  }
+  uint32_t count;
+  if (type->length) {
+    CVar *length = (CVar *)type->length->cast;
+    if (!length->defined) {
+      c99_error(r->c, length->line, length->file,
+                "the length of an array is not known here");
+    }
+    count = wide_value(r, type->length);
+  } else {
+    count = constant(r, MT_I64, (int64_t)type->count);
+  }
+  return binary(r, MO_MUL, MT_I64, count, size_value(r, type->base));
+}
+
 static unsigned load_kind(CType *type) {
   switch (type->kind) {
   case C_BOOL:
@@ -563,7 +584,7 @@ static int constant_address(Reader *r, CExpr *e, Constant *k) {
   case CX_INDEX: {
     Constant index;
     if (!constant_of(r, e->a, k) || k->is_float || !constant_of(r, e->b, &index) ||
-        index.is_float || index.has_symbol) {
+        index.is_float || index.has_symbol || c99_is_variable(e->a->type->base)) {
       return 0;
     }
     k->bits += index.bits * (int64_t)size_of(r, e->a->type->base);
@@ -775,7 +796,9 @@ static int constant_of(Reader *r, CExpr *e, Constant *k) {
     k->bits = integer_bits(k->bits, e->type);
     return 1;
   case CX_BINARY:
-    if (!constant_of(r, e->a, &a) || !constant_of(r, e->b, &b)) {
+    if (!constant_of(r, e->a, &a) || !constant_of(r, e->b, &b) ||
+        (e->a->type->kind == C_POINTER && c99_is_variable(e->a->type->base)) ||
+        (e->b->type->kind == C_POINTER && c99_is_variable(e->b->type->base))) {
       return 0;
     }
     if (e->type->kind == C_POINTER) {
@@ -1240,14 +1263,15 @@ static Place moved_place(Reader *r, CExpr *pointer, CExpr *index, int back,
   }
   p.type = element;
   p.member = NULL;
-  int64_t size = (int64_t)size_of(r, element), count;
-  if (constant_index(r, index, &count)) {
+  int is_variable = c99_is_variable(element);
+  int64_t size = is_variable ? 0 : (int64_t)size_of(r, element), count;
+  if (constant_index(r, index, &count) && (!is_variable || !count)) {
     p.offset += (back ? -count : count) * size;
     return p;
   }
   uint32_t at = wide_value(r, index);
   if (size != 1) {
-    at = binary(r, MO_MUL, MT_I64, at, constant(r, MT_I64, size));
+    at = binary(r, MO_MUL, MT_I64, at, size_value(r, element));
   }
   int64_t offset;
   uint32_t base = base_of(r, &p, &offset);
@@ -1266,7 +1290,7 @@ static Place place_of(Reader *r, CExpr *e) {
       if (var->slot >= 0) {
         return object_place((uint32_t)var->slot, var->type);
       }
-      if (var->type->length) {
+      if (c99_is_variable(var->type)) {
         return (Place){.kind = AT_ADDRESS, .at = var->reg, .type = var->type};
       }
       return (Place){.kind = IN_REGISTER, .at = var->reg, .type = var->type};
@@ -1894,10 +1918,9 @@ static uint32_t binary_value(Reader *r, CExpr *e) {
   if (left->kind == C_POINTER && right->kind == C_POINTER) {
     uint32_t a = value(r, e->a), b = value(r, e->b);
     uint32_t bytes = binary(r, MO_SUB, MT_I64, a, b);
-    size_t size = size_of(r, left->base);
-    return size == 1
+    return !c99_is_variable(left->base) && size_of(r, left->base) == 1
                ? bytes
-               : binary(r, MO_DIV, MT_I64, bytes, constant(r, MT_I64, (int64_t)size));
+               : binary(r, MO_DIV, MT_I64, bytes, size_value(r, left->base));
   }
   if (e->type->kind == C_POINTER) {
     int swapped = left->kind != C_POINTER;
@@ -1919,8 +1942,12 @@ static uint32_t change(Reader *r, CExpr *e, int op, CExpr *by, int keep_old) {
   CType *type = e->type, *work = type;
   uint32_t b;
   if (type->kind == C_POINTER) {
-    int64_t size = (int64_t)size_of(r, type->base), count = 1;
-    if (!by || constant_index(r, by, &count)) {
+    int is_variable = c99_is_variable(type->base);
+    int64_t size = is_variable ? 0 : (int64_t)size_of(r, type->base), count = 1;
+    if (is_variable) {
+      b = size_value(r, type->base);
+      b = by ? binary(r, MO_MUL, MT_I64, wide_value(r, by), b) : b;
+    } else if (!by || constant_index(r, by, &count)) {
       b = constant(r, MT_I64, count * size);
     } else {
       b = wide_value(r, by);
@@ -2379,20 +2406,20 @@ static void local_variable(Reader *r, CVar *var) {
     define_data(r, symbol, var->type, var->init, var->attributes.align);
     return;
   }
-  if (var->type->length) {
+  if (c99_is_variable(var->type)) {
     if (var->init) {
       refuse(r, var->init, "an initializer for an array of variable length");
     }
     /* It takes the place below that of the block's last one, also when a loop comes
      * here again, so nothing has to be given back. */
-    uint32_t bytes = binary(r, MO_MUL, MT_I64, wide_value(r, var->type->length),
-                            constant(r, MT_I64, (int64_t)size_of(r, var->type->base)));
+    uint32_t bytes = size_value(r, var->type);
     var->reg = fresh(r, MT_I64);
     emit(r, MO_ALLOCATE, MT_VOID, var->reg, bytes, r->allocated);
     r->allocated = var->reg;
     return;
   }
   place_variable(r, var);
+  var->defined = 1;
   if (!var->init) {
     return;
   }
