@@ -11,6 +11,45 @@
 
 #include <__resources.h>
 
+/* Only a single execution context can resume on both sides. The process
+ * provider separately checks that its host can safely resume after fork. */
+static inline pid_t fork(void) {
+  if (__ztask_live) {
+    errno = ENOTSUP;
+    return -1;
+  }
+  zx_value reply =
+      zxv_call1(zxv_value_service("process"), zxv_record("child", zxv_string("fork")));
+  if (!zxv_is_array(reply) || !zxv_is_number(zxv_get(reply, zxv_number(0)))) {
+    errno = ENOSYS;
+    return -1;
+  }
+  int error = (int)zxv_as_number(zxv_get(reply, zxv_number(0)));
+  if (error) {
+    errno = error;
+    return -1;
+  }
+  zx_value result = zxv_get(reply, zxv_number(1));
+  if (!zxv_is_number(result)) {
+    errno = EIO;
+    return -1;
+  }
+  pid_t pid = (pid_t)zxv_as_number(result);
+  if (!pid) {
+    /* The mask and dispositions survive. Pending signals and process timers
+     * belong to the parent, including the guest's real-time signal queues. */
+    for (int number = 1; number <= 64; ++number) {
+      while (__c_signals[number].pending) {
+        __c_dequeue(number, NULL);
+      }
+    }
+    for (int i = 0; i < 3; ++i) {
+      __c_intervals[i].deadline = __c_intervals[i].period = 0;
+    }
+  }
+  return pid;
+}
+
 static inline int nice(int increment) {
   zx_value data;
   if (__c_resources(5, increment, 0, &data) < 0) {

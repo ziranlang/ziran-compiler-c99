@@ -94,6 +94,13 @@ An exported pipe uses the host for subsequent reads, writes and closes.
 `tests/spawn_child.c` checks bidirectional I/O, attributes, descriptor actions,
 working-directory changes, path search, errors and reaping.
 
+On Linux, `fork()` in `<unistd.h>` resumes a single-threaded program in a
+separate child process. The process provider must confirm a single-threaded
+host and ordinary child reaping. Live task fibers are unsupported. The child
+inherits the signal mask and dispositions with an empty pending queue and no
+interval timers. Use `waitpid()` or `wait4()` to reap it. `tests/fork_child.c`
+compares the child and parent state with the native Linux implementation.
+
 On Linux, `<sys/syscall.h>` accepts `syscall(SYS_pidfd_open, pid, flags)`
 for a child still owned by this image's process service. Flags may be zero
 or `O_NONBLOCK` where the kernel supports it. Other syscall numbers fail

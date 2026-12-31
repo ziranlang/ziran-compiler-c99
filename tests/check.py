@@ -67,6 +67,10 @@ def sys_wait_output(package, output):
     return native_output(package, output, "tests/sys_wait.c")
 
 
+def fork_child_output(package, output):
+    return native_output(package, output, "tests/fork_child.c")
+
+
 def child_signal_output(package, output):
     return native_output(package, output, "tests/child_signal.c")
 
@@ -126,6 +130,7 @@ FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-peer-credentials", "tests/peer_credentials.c", peer_credentials_output),
             ("c99-tcp-loopback", "tests/tcp_loopback.c", tcp_loopback_output),
             ("c99-pidfd", "tests/pidfd.c", pidfd_output),
+            ("c99-fork-child", "tests/fork_child.c", fork_child_output),
             ("c99-child-signal", "tests/child_signal.c", child_signal_output),
             ("c99-spawn-child", "tests/spawn_child.c", spawn_child_output),
             ("c99-sys-wait", "tests/sys_wait.c", sys_wait_output),
