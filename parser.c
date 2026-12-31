@@ -1760,7 +1760,7 @@ static CExpr *postfix(C99 *c, CExpr *e) {
       }
       if (e->kind == CX_NAME && (!strcmp(e->text, "__zxv_json_parse_safe") ||
                                  !strcmp(e->text, "__zxv_json_stringify"))) {
-        c->module->needs_javascript_json = 1;
+        c->module->required_libraries[LIBRARY_JSON] = 1;
       }
       if (e->kind == CX_NAME &&
           (!strcmp(e->text, "__zxv_import") || !strcmp(e->text, "__zxv_load"))) {
@@ -1781,7 +1781,7 @@ static CExpr *postfix(C99 *c, CExpr *e) {
         } else {
           call->import = frontend_import(c->frontend, c->module, name);
         }
-        c->module->needs_javascript_regexp |=
+        c->module->required_libraries[LIBRARY_REGEXP] |=
             !strcmp(name, "ziran/javascript/regexp.c");
       }
       e = call;
