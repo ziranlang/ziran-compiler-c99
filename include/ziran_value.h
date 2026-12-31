@@ -109,6 +109,8 @@ zx_value __zxv_local_time(double seconds);
 zx_value __zxv_host_locale(void);
 zx_value __zxv_ui_capabilities(void);
 zx_value __zxv_viewport(void);
+zx_value __zxv_request_close(void);
+zx_value __zxv_close(void);
 zx_value __zxv_bounds(zx_value id);
 void __zxv_focus(zx_value id);
 void __zxv_focus_caret(zx_value id, double caret);
@@ -228,6 +230,8 @@ zx_value __zxv_method3(zx_value receiver, const char *method, zx_value a, zx_val
 #define zxv_host_locale __zxv_host_locale
 #define zxv_ui_capabilities __zxv_ui_capabilities
 #define zxv_viewport __zxv_viewport
+#define zxv_request_close __zxv_request_close
+#define zxv_close __zxv_close
 #define zxv_bounds __zxv_bounds
 #define zxv_focus __zxv_focus
 #define zxv_focus_caret __zxv_focus_caret
