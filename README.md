@@ -88,6 +88,16 @@ even for an empty file. On failure it returns -1 and sets `errno`. Ordinary
 `open()` stays in the image filesystem. Run `python3 tests/process_read.py`
 to check a saved image against binary files and piped input.
 
+For command-line programs that explicitly select host paths, use
+`ziran_process_stat(path, &info, follow)` with a nonzero `follow` for `stat`
+or zero for `lstat`. `ziran_process_mkdir(path, mode)`, `ziran_process_unlink(path)`
+and `ziran_process_rmdir(path)` each perform one host operation. Use
+`ziran_process_remove_all(path)` only for a caller-owned tree with stable
+parents and contents. It accepts a missing tree. These functions return 0
+on success or -1 with `errno` on failure. The caller selects the host scope
+before dispatch. Setting `TMPDIR` alone leaves ordinary libc paths virtual.
+Run `python3 tests/process_directory.py` with the current process provider.
+
 The child can inherit standard streams, `/dev/null` and anonymous pipes.
 Passing an image-only file, FIFO, socket or terminal returns `ENOTSUP`.
 An exported pipe uses the host for subsequent reads, writes and closes.
