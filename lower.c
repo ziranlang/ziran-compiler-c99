@@ -225,7 +225,8 @@ struct Emit {
   CLoopCtx *loops;
   CLoopCtx *switch_ctx;
   CInline *inlined; /* The functions that are being lowered into this one. */
-  CLabelNode *labels, *gotos;
+  CLabelNode **label_slots, *gotos;
+  size_t label_capacity, label_count;
   uint32_t frame;
   CWords unwind, continuations;
   /* Linear memory: the static base and frame registers, the aggregate
@@ -375,15 +376,44 @@ static uint32_t branch_select(Emit *e, uint32_t condition);
 /* C labels have function scope, including labels in sibling or nested
  * blocks. This frontend requires constant bounds for automatic arrays, so
  * there are no variably modified declarations to cross. */
-static void resolve_gotos(Emit *e) {
-  for (CLabelNode *g = e->gotos; g; g = g->next) {
-    CLabelNode *target = NULL;
-    for (CLabelNode *l = e->labels; l; l = l->next) {
-      if (!strcmp(l->name, g->name)) {
-        target = l;
-        break;
+static CLabelNode **label_slot(Emit *e, const char *name) {
+  size_t mask = e->label_capacity - 1;
+  size_t at = name_hash(name) & mask;
+  while (e->label_slots[at] && strcmp(e->label_slots[at]->name, name)) {
+    at = (at + 1) & mask;
+  }
+  return e->label_slots + at;
+}
+
+/* Assembly inputs can generate tens of thousands of labels in one function.
+ * Index definitions as we encounter them, without changing goto patch order. */
+static void define_label(Emit *e, CStmt *stmt) {
+  if (e->label_count >= e->label_capacity / 2) {
+    size_t old_capacity = e->label_capacity;
+    CLabelNode **old = e->label_slots;
+    if (old_capacity > SIZE_MAX / sizeof *old / 2) {
+      zx_error("too many C labels");
+    }
+    e->label_capacity = old_capacity ? old_capacity * 2 : 16;
+    e->label_slots = source_alloc(&e->frontend->arena, e->label_capacity * sizeof *old);
+    for (size_t i = 0; i < old_capacity; ++i) {
+      if (old[i]) {
+        *label_slot(e, old[i]->name) = old[i];
       }
     }
+  }
+  CLabelNode **slot = label_slot(e, stmt->text);
+  if (*slot) {
+    c99_error(e->m->c, stmt->line, stmt->file, "duplicate label '%s'", stmt->text);
+  }
+  *slot = source_alloc(&e->frontend->arena, sizeof **slot);
+  **slot = (CLabelNode){.name = stmt->text, .at = here(e)};
+  ++e->label_count;
+}
+
+static void resolve_gotos(Emit *e) {
+  for (CLabelNode *g = e->gotos; g; g = g->next) {
+    CLabelNode *target = e->label_capacity ? *label_slot(e, g->name) : NULL;
     if (!target) {
       c99_error(e->m->c, g->line, g->file, "no visible label '%s' for goto", g->name);
     }
@@ -5825,18 +5855,9 @@ static void statement(Emit *e, CStmt *stmt) {
     e->gotos = node;
     break;
   }
-  case CS_LABEL: {
-    for (CLabelNode *l = e->labels; l; l = l->next) {
-      if (!strcmp(l->name, stmt->text)) {
-        c99_error(e->m->c, stmt->line, stmt->file, "duplicate label '%s'", stmt->text);
-      }
-    }
-    CLabelNode *node = source_alloc(&e->frontend->arena, sizeof *node);
-    *node = (CLabelNode){.name = stmt->text, .at = here(e)};
-    node->next = e->labels;
-    e->labels = node;
+  case CS_LABEL:
+    define_label(e, stmt);
     break;
-  }
   case CS_EMPTY:
   default:
     break;
