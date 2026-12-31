@@ -1,6 +1,7 @@
 #ifndef ZIRAN_C99_SPLICE_H
 #define ZIRAN_C99_SPLICE_H
 #include <__iovec.h>
+#include <__host_info.h>
 
 #define SPLICE_F_MOVE 1
 #define SPLICE_F_NONBLOCK 2
@@ -94,15 +95,28 @@ static inline ssize_t __c_splice(int in, off64_t *from, int out, off64_t *to,
       }
     }
     if (span && span->file == dst->file) {
-      /* A forward overlapping write changes bytes not yet read from the
-       * inode. Stage only the nonoverlapping prefix, then read it again at
-       * the new cursor. Staging also protects against a growing file. */
+      /* Stage the write before growing the inode. For forward overlap
+       * only the provider knows how much of a page is read before writing. */
       size_t dest = to ? *to : dst->offset;
-      if (dest > offset && dest - offset < chunk) {
-        chunk = dest - offset;
-      }
       unsigned char *saved = a->bytes + (a->start + total) % a->capacity;
-      memcpy(saved, data, chunk);
+      if (dest > offset && dest - offset < chunk) {
+        zx_value reply =
+            zxv_call3(zxv_native("host.spliceOverlap"), zxv_number(offset),
+                      zxv_number(dest - offset), zxv_bytes_from(data, chunk));
+        if (__c_info_status(reply) < 0) {
+          if (total) {
+            break;
+          }
+          return -1;
+        }
+        zx_value bytes = zxv_get(reply, zxv_number(1));
+        chunk = (size_t)zxv_length(bytes);
+        for (size_t i = 0; i < chunk; i++) {
+          saved[i] = (unsigned char)zxv_char_code(bytes, i);
+        }
+      } else {
+        memcpy(saved, data, chunk);
+      }
       data = saved;
     }
     ssize_t n = __c_fd_write(out, data, chunk, to ? *to : 0, to != NULL);

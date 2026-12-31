@@ -60,6 +60,7 @@ struct termios {
 #define PARODD 512
 #define CLOCAL 2048
 #define CBAUD 0x100fU
+#define CIBAUD (CBAUD << 16)
 #define B0 0
 #define B50 1
 #define B75 2
@@ -97,7 +98,7 @@ static inline speed_t cfgetospeed(const struct termios *t) {
 }
 
 static inline speed_t cfgetispeed(const struct termios *t) {
-  return cfgetospeed(t);
+  return (t->c_cflag & CIBAUD) ? (t->c_cflag & CIBAUD) >> 16 : cfgetospeed(t);
 }
 
 static inline int cfsetspeed(struct termios *t, speed_t speed) {
@@ -105,16 +106,32 @@ static inline int cfsetspeed(struct termios *t, speed_t speed) {
     errno = EINVAL;
     return -1;
   }
+  if (t->c_cflag & CIBAUD) {
+    t->c_cflag = (t->c_cflag & ~CIBAUD) | (speed << 16);
+  }
   t->c_cflag = (t->c_cflag & ~CBAUD) | speed;
   return 0;
 }
 
 static inline int cfsetispeed(struct termios *t, speed_t speed) {
-  return cfsetspeed(t, speed);
+  if (!(t->c_cflag & CIBAUD)) {
+    return cfsetspeed(t, speed);
+  }
+  if (speed & ~CBAUD) {
+    errno = EINVAL;
+    return -1;
+  }
+  t->c_cflag = (t->c_cflag & ~CIBAUD) | (speed << 16);
+  return 0;
 }
 
 static inline int cfsetospeed(struct termios *t, speed_t speed) {
-  return cfsetspeed(t, speed);
+  if (speed & ~CBAUD) {
+    errno = EINVAL;
+    return -1;
+  }
+  t->c_cflag = (t->c_cflag & ~CBAUD) | speed;
+  return 0;
 }
 
 static inline void cfmakeraw(struct termios *t) {
