@@ -52,11 +52,6 @@ int package_subpath(const char *path) {
   zx_error("a C file for Linux uses the package %s", path);
 }
 
-char *package_project_cache(Arena *arena, const char *root) {
-  (void)arena;
-  zx_error("a C file for Linux uses the packages of %s", root);
-}
-
 char *package_resolve(Frontend *frontend, const char *import, PackageImport kind) {
   (void)frontend;
   (void)kind;

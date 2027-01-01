@@ -1398,8 +1398,9 @@ static char *include_source(C99 *c, const char *spelling, size_t line, const cha
     if (!package_subpath(name)) {
       c99_error(c, line, from, "invalid SDK dependency include %s", spelling);
     }
-    const char *cache = package_project_cache(arena, root);
-    path = package_path(arena, package_path(arena, cache, "dependencies"), name);
+    /* They are prepared once for the SDK, whatever folder a build has. */
+    path = package_path(arena, package_path(arena, root, "build/tools/dependencies"),
+                        name);
   } else {
     const char *headers =
         package_path(arena, root, "src/compiler/frontends/c99/include");
@@ -1415,10 +1416,12 @@ static char *include_source(C99 *c, const char *spelling, size_t line, const cha
     text = read_file(c, path);
   }
   if (!text) {
-    c99_error(c, line, from,
-              dependency ? "cannot find %s in the SDK cache; prepare the dependency"
-                         : "cannot find included file %s",
-              spelling);
+    c99_error(
+        c, line, from,
+        dependency
+            ? "cannot find %s in the build folder of the SDK; prepare the dependency"
+            : "cannot find included file %s",
+        spelling);
   }
   *resolved = path;
   return text;
