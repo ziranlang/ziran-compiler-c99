@@ -427,16 +427,66 @@ static uint64_t const_eval(C99 *c, CExpr *e) {
   }
 }
 
-/* Static data may also contain addresses or dynamic initializers. Only
- * evaluate the subset guaranteed to be integer constants here. */
-int c99_integer_literal(C99 *c, CExpr *e, uint64_t *bits) {
-  if (e->kind == CX_INT ||
-      (e->kind == CX_UNARY && e->a->kind == CX_INT &&
-       (e->op == '-' || e->op == '+' || e->op == '~' || e->op == '!'))) {
-    *bits = const_eval(c, e);
-    return 1;
+/* Whether const_eval can work out the whole expression without an error. */
+static int integer_constant(C99 *c, CExpr *e) {
+  if (!e->type || !c99_is_integer(e->type)) { /* A list in braces has no type. */
+    return 0;
   }
-  return 0;
+  switch (e->kind) {
+  case CX_INT:
+    return 1;
+  case CX_CAST:
+    return integer_constant(c, e->a);
+  case CX_UNARY:
+    return (e->op == '-' || e->op == '+' || e->op == '~' || e->op == '!') &&
+           integer_constant(c, e->a);
+  case CX_LOGICAL:
+    return integer_constant(c, e->a) && integer_constant(c, e->b);
+  case CX_CONDITIONAL:
+    return integer_constant(c, e->a) && integer_constant(c, e->b) &&
+           integer_constant(c, e->c);
+  case CX_BINARY:
+    if (!integer_constant(c, e->a) || !integer_constant(c, e->b)) {
+      return 0;
+    }
+    switch (e->op) {
+    case '/':
+    case '%': {
+      uint64_t by = const_eval(c, e->b);
+      return by && by != UINT64_MAX;
+    }
+    case C_TOK_SHIFT_LEFT:
+    case C_TOK_SHIFT_RIGHT:
+      return const_eval(c, e->b) < c99_width(e->a->type) * 8;
+    case '+':
+    case '-':
+    case '*':
+    case '&':
+    case '^':
+    case '|':
+    case '<':
+    case '>':
+    case C_TOK_LESS_EQUAL:
+    case C_TOK_GREATER_EQUAL:
+    case C_TOK_EQUAL:
+    case C_TOK_NOT_EQUAL:
+      return 1;
+    default:
+      return 0;
+    }
+  default:
+    return 0;
+  }
+}
+
+/* Static data may also contain addresses or dynamic initializers, which have no value
+ * here. */
+int c99_integer_constant(C99 *c, CExpr *e, uint64_t *bits) {
+  if (!integer_constant(c, e)) {
+    return 0;
+  }
+  *bits = const_eval(c, e);
+  return 1;
 }
 
 static long long const_int(C99 *c, CExpr *e) {

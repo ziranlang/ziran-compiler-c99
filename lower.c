@@ -4422,18 +4422,32 @@ static uint32_t linear_value(Emit *e, CExpr *x) {
   return typed_value(e, x);
 }
 
-/* ORs of int flags have no intermediate narrowing or runtime effects. */
-static int table_integer(C99 *c, CExpr *expr, uint64_t *value) {
-  if (expr->kind == CX_BINARY && expr->op == '|' && expr->type->kind == C_INT &&
-      expr->a->type->kind == C_INT && expr->b->type->kind == C_INT) {
-    uint64_t a, b;
-    if (table_integer(c, expr->a, &a) && table_integer(c, expr->b, &b)) {
-      *value = a | b;
-      return 1;
+/* A constant number as the program would work it out, or 0 when EXPR is no constant. */
+static int table_number(C99 *c, CExpr *expr, double *value) {
+  uint64_t bits;
+  if (c99_integer_constant(c, expr, &bits)) {
+    *value = expr->type->is_unsigned ? (double)bits : (double)(int64_t)bits;
+    if (*value > 0x1p53 || *value < -0x1p53) {
+      return 0; /* Rounding to a double and then to a float can differ from one step. */
     }
+  } else if (!expr->type ||
+             (expr->type->kind != C_DOUBLE && expr->type->kind != C_FLOAT)) {
+    return 0;
+  } else if (expr->kind == CX_FLOAT) {
+    *value = expr->number;
+  } else if ((expr->kind == CX_CAST ||
+              (expr->kind == CX_UNARY && (expr->op == '-' || expr->op == '+'))) &&
+             table_number(c, expr->a, value)) {
+    if (expr->kind == CX_UNARY && expr->op == '-') {
+      *value = -*value;
+    }
+  } else {
     return 0;
   }
-  return c99_integer_literal(c, expr, value);
+  if (expr->type->kind == C_FLOAT) {
+    *value = (float)*value;
+  }
+  return 1;
 }
 
 /* Encode dense tables in the same little-endian layout as linear stores.
@@ -4442,7 +4456,20 @@ static int table_bytes(C99 *c, CType *type, CExpr *init, unsigned char *out,
                        size_t size, size_t *padding) {
   uint64_t value;
   if (c99_is_integer(type) && type->kind != C_BOOL && size <= 8 &&
-      table_integer(c, init, &value)) {
+      c99_integer_constant(c, init, &value)) {
+    for (size_t i = 0; i < size; i++) {
+      out[i] = (unsigned char)(value >> (8 * i));
+    }
+    return 1;
+  }
+  double number;
+  if ((type->kind == C_DOUBLE || type->kind == C_FLOAT) &&
+      table_number(c, init, &number)) {
+    float narrow = (float)number;
+    uint32_t word;
+    memcpy(&word, &narrow, sizeof word);
+    memcpy(&value, &number, sizeof value);
+    value = type->kind == C_FLOAT ? word : value;
     for (size_t i = 0; i < size; i++) {
       out[i] = (unsigned char)(value >> (8 * i));
     }
@@ -4527,7 +4554,7 @@ static int string_rows(Emit *e, CType *row, CExpr *items, size_t stride,
             !(value->kind == CX_STRING && value->type->base->kind == C_CHAR)) {
           return 0;
         }
-      } else if (!c99_is_integer(t) ||
+      } else if (!c99_is_arithmetic(t) ||
                  !table_bytes(c, t, value, bytes + offset, width, NULL)) {
         return 0;
       }
@@ -4595,22 +4622,29 @@ static void relocate_strings(Emit *e, uint32_t at, CType *row, CExpr *items,
   EMIT(e, BRANCH, typed_compare(e, ZX01_I32, 0, cursor, end), top);
 }
 
+/* Tables from this size on are smaller and start faster as one piece of data. */
+enum { TABLE_BYTES = 16, TABLE_CELLS = 8 };
+
 static int linear_table(Emit *e, uint32_t at, CType *type, CExpr *init) {
   if (type->kind != C_ARRAY || !init || init->kind != CX_INITIALIZER || !init->args ||
       !init->args->next) {
     return 0;
   }
   size_t size = c99_sizeof(e->m->c, type);
-  if (size < 256 || size > 16 * 1024 * 1024) {
+  if (size < TABLE_BYTES || size > 16 * 1024 * 1024) {
     return 0;
   }
   /* Do not turn an implicit zero-filled tail into a large literal. */
-  size_t count = 0;
+  size_t count = 0, columns = type->base->kind != C_RECORD;
   for (CExpr *item = init->args; item; item = item->next) {
     count++;
   }
   if (count != type->count) {
     return 0;
+  }
+  for (CMember *field = columns ? NULL : type->base->record->members; field;
+       field = field->next) {
+    columns++;
   }
   unsigned char *bytes = calloc(size, 1);
   /* Sparse character arrays are smaller as individual literal copies. */
@@ -4620,7 +4654,7 @@ static int linear_table(Emit *e, uint32_t at, CType *type, CExpr *init) {
   if (packed) {
     uint32_t data = byte_string(e, (const char *)bytes, size, 0);
     linear_memory(e, ZX_MEMORY_DATA, at, data, at);
-  } else if (bytes && count >= 16 &&
+  } else if (bytes && count * columns >= TABLE_CELLS &&
              string_rows(e, type->base, init->args, size / count, bytes)) {
     relocate_strings(e, at, type->base, init->args, size / count, size, bytes);
     packed = 1;
