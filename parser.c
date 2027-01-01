@@ -1232,6 +1232,13 @@ static CExpr *array_length(C99 *c, CExpr *given) {
   return e;
 }
 
+/* The functions of setjmp.h, which also name each other. */
+static int starts_jump(const char *name) {
+  return strstr(name, "jmp") &&
+         (!strcmp(name, "__zxv_c_setjmp") || !strcmp(name, "longjmp") ||
+          !strcmp(name, "_longjmp") || !strcmp(name, "siglongjmp"));
+}
+
 /* Adds the variables of c->lengths to BLOCK, from which on they are known. */
 static void declare_lengths(C99 *c, CStmt *block) {
   CStmt **end = &block->list;
@@ -1794,6 +1801,9 @@ static CExpr *primary_expression(C99 *c) {
     e->cast = (CType *)v; /* variable resolution travels with the node */
     if (v->function && !strcmp(name, "main")) {
       c->separate_main = 1;
+    }
+    if (starts_jump(name) && !(c->function_name && starts_jump(c->function_name))) {
+      c->follows_jumps = 1;
     }
     return e;
   }

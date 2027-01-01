@@ -496,6 +496,7 @@ struct C99 {
   int declared_public;      /* zxv_declared_public seen in the module initializer */
   int returns_status;       /* the function returns something other than zero */
   int separate_main;        /* the entry has to call main instead of being it */
+  int follows_jumps;        /* something names setjmp or longjmp */
   int uses_value_api;       /* Dynamic values may need shared prototype makers. */
   int data_startup; /* closed executable with only data initialization in this unit */
   int measure_names;

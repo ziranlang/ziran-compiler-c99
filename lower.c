@@ -827,9 +827,7 @@ static int64_t jump_module(const Frontend *f, const C99 *unit) {
     if (first < 0 || other->index < first) {
       first = other->index;
     }
-    for (CVar *v = file->file_scope->vars; v && !jumps; v = v->next) {
-      jumps = !strcmp(v->name, "__zxv_c_setjmp");
-    }
+    jumps |= file->follows_jumps;
   }
   return jumps ? first : -1;
 }
@@ -6753,7 +6751,7 @@ static void executable_roots(C99 *c) {
     }
     C99 *unit = m->c99;
     shared |= frontend_shared_file(f, (uint32_t)m->index);
-    if (scope_var(unit, unit->file_scope, "__zxv_c_setjmp")) {
+    if (unit->follows_jumps) {
       scan.track_jumps = 1;
     }
   }
@@ -7079,7 +7077,7 @@ void c99_lower(C99 *c) {
         exit->function->needs_closure) {
       mod->exit_handlers = exit->function;
     }
-    if (scope_var(parsed, parsed->file_scope, "__zxv_c_setjmp")) {
+    if (parsed->follows_jumps) {
       mod->nonlocal_jumps = 1;
     }
   }

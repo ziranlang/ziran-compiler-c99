@@ -7,13 +7,27 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[5]
 SAFE = '''
-#ifdef DECLARE_JUMPS
-int __zxv_c_setjmp(void *);
+#ifdef NAME_JUMPS
+int __zxv_c_setjmp(int *);
+static int unused(int *buffer) { return __zxv_c_setjmp(buffer); }
 #endif
 static int odd(int);
 static int even(int n) { return n == 0 || odd(n - 1); }
 static int odd(int n) { return n && even(n - 1); }
 int main(void) { return !even(10) || odd(10); }
+'''
+# Only the definition of a macro or an unused function mentions the jump.
+MENTION = '''
+#ifdef INCLUDE_JUMPS
+#include <setjmp.h>
+#define CATCH(buffer) setjmp(buffer)
+#else
+#include <signal.h>
+#include <stdlib.h>
+#endif
+static int twice(int (*call)(int), int n) { return call(call(n)); }
+static int add(int n) { return n + 1; }
+int main(int count, char **names) { return twice(count ? add : 0, 1) != 3; }
 '''
 MAIN = '''
 #include <setjmp.h>
@@ -70,7 +84,9 @@ def main():
 
         source.write_text(SAFE)
         whole = '-DZIRAN_C_WHOLE_PROGRAM'
-        assert build('plain', whole) == build('declared', whole, '-DDECLARE_JUMPS')
+        assert build('plain', whole) == build('named', whole, '-DNAME_JUMPS')
+        source.write_text(MENTION)
+        assert build('without', whole) == build('mentioned', whole, '-DINCLUDE_JUMPS')
         source.write_text(MAIN)
         relay.write_text(RELAY)
         build('ordinary', relay)
