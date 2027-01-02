@@ -378,7 +378,7 @@ static inline int getsubopt(char **options, char *const *tokens, char **value) {
 }
 #endif
 
-#if defined(_GNU_SOURCE) && !defined(ZIRAN_STDIO_H)
+#if (defined(_GNU_SOURCE) || _XOPEN_SOURCE >= 500) && !defined(ZIRAN_STDIO_H)
 #include <fcntl.h>
 #endif
 #endif

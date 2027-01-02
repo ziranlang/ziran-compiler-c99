@@ -44,6 +44,10 @@ int main(void) {
   }
   int fd = (int)syscall(SYS_pidfd_open, pid, 0);
   CHECK(fd >= 0 && fcntl(fd, F_GETFD) == FD_CLOEXEC);
+  siginfo_t info = {0};
+  info.si_pid = -1;
+  CHECK(!waitid(P_PIDFD, fd, &info, WEXITED | WNOHANG) && !info.si_pid);
+  CHECK(waitid(P_PID, getpid(), &info, WEXITED | WNOHANG) == -1 && errno == ECHILD);
   int queue = epoll_create1(EPOLL_CLOEXEC);
   struct epoll_event event = {0};
   event.events = EPOLLIN;
@@ -75,8 +79,14 @@ int main(void) {
   CHECK(poll(fds, 1, -1) == 1 && (fds[0].revents & POLLIN));
   CHECK(write(local[1], "z", 1) == 1);
   CHECK(poll(fds, 3, 0) == 3 && (fds[1].revents & POLLHUP));
-  int status;
-  CHECK(waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == 43);
+  CHECK(!waitid(P_PIDFD, alias, &info, WEXITED | WNOWAIT));
+  CHECK(info.si_pid == pid && info.si_uid == getuid() && info.si_signo == SIGCHLD &&
+        info.si_code == CLD_EXITED && info.si_status == 43);
+  CHECK(!waitid(P_PGID, 0, &info, WEXITED | WNOWAIT) && info.si_pid == pid);
+  CHECK(!waitid(P_ALL, 0, &info, WEXITED) && info.si_pid == pid &&
+        info.si_status == 43);
+  CHECK(waitpid(pid, NULL, 0) == -1 && errno == ECHILD);
+  CHECK(waitid(P_PIDFD, alias, &info, WEXITED) == -1 && errno == ECHILD);
   CHECK(poll(fds, 1, 0) == 1 && (fds[0].revents & POLLHUP));
 #ifdef ZIRAN_C99_SYS_SYSCALL_H
   CHECK(syscall(SYS_pidfd_open, pid, 0) == -1 && errno == ECHILD);

@@ -5,11 +5,19 @@
 
 #include <__signal_calls.h>
 
+/* Linux LP64 places the signal-specific union at byte 16 and the child
+ * status at byte 24. Rust libc also reads these offsets directly. */
 typedef struct {
   int si_signo, si_errno, si_code;
+  int __pad;
   pid_t si_pid;
   uid_t si_uid;
-  union sigval si_value;
+
+  union {
+    union sigval si_value;
+    int si_status;
+    unsigned char __payload[104];
+  };
 } siginfo_t;
 
 /* Only signals raised inside the image are consumed. Process and thread
