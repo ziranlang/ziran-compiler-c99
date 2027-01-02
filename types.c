@@ -471,9 +471,15 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
   case C_ARRAY:
     return (!a->count || !b->count || a->count == b->count) &&
            compatible_type(a->base, b->base, seen, same_unit, 0);
-  case C_FUNCTION:
-    if (a->param_count != b->param_count || a->variadic != b->variadic ||
-        !compatible_type(a->base, b->base, seen, same_unit, 0)) {
+  case C_FUNCTION: {
+    if (a->param_count != b->param_count || a->variadic != b->variadic) {
+      return 0;
+    }
+    /* Foreign callers with erased buffers use pointer-width lengths. ZX
+     * memory blocks use 32-bit size_t. Only bridge actual size_t slots. */
+    int erased = 0;
+    int size_bridge = a->base->kind == C_ULONG && b->base->size_alias;
+    if (!size_bridge && !compatible_type(a->base, b->base, seen, same_unit, 0)) {
       return 0;
     }
     for (size_t i = 0; i < a->param_count; i++) {
@@ -483,13 +489,19 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
       if (a == seen->link_declaration && decl->kind == C_POINTER &&
           decl->base->kind == C_VOID && def->kind == C_POINTER &&
           def->base->kind != C_FUNCTION && def->base->kind != C_VOID) {
+        erased = 1;
+        continue;
+      }
+      if (decl->kind == C_ULONG && def->size_alias) {
+        size_bridge = 1;
         continue;
       }
       if (!compatible_type(decl, def, seen, same_unit, 1)) {
         return 0;
       }
     }
-    return 1;
+    return !size_bridge || erased;
+  }
   case C_ENUM:
     return compatible_enums(a->enumeration, b->enumeration, same_unit);
   case C_RECORD: {

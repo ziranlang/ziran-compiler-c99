@@ -110,8 +110,9 @@ struct CType {
   int kind;
   int is_unsigned;
   unsigned qualifiers;
-  CType *base;  /* pointer/array element and function return type */
-  size_t count; /* array element count, 0 while incomplete */
+  int size_alias; /* Portable size_t at a foreign call boundary. */
+  CType *base;    /* pointer/array element and function return type */
+  size_t count;   /* array element count, 0 while incomplete */
   int variadic;
   CType **params;
   size_t *param_lines; /* per-parameter source line, for annotations */

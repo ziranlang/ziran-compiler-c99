@@ -343,6 +343,14 @@ int add(int n) { return local() + n + from_peer(); }
         for param in ['long n', 'int (*callback)(void)']:
             unit.write_text(f'int fill({param}) {{ return 0; }}\n')
             invoke('check', entry, unit, error="incompatible declaration of 'fill'")
+        entry.write_text('extern unsigned long span(void *, unsigned long);\n'
+                         'int main(void) { char c = 1; return span(&c, 41) != 42; }\n')
+        unit.write_text('#include <stddef.h>\n'
+                        'size_t span(char *p, size_t n) { return *p + n; }\n')
+        invoke('build', entry, unit, '-o', 'span.zx')
+        invoke('run', 'span.zx')
+        unit.write_text('unsigned span(char *p, unsigned n) { return *p + n; }\n')
+        invoke('check', entry, unit, error="incompatible declaration of 'span'")
         # Reuse a recursive record across calls, then compare a different
         # partner with the same layout and an incompatible nested member.
         record = 'struct Node { struct Node *next; int value; };\n'

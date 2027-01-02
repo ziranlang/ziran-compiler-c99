@@ -4133,6 +4133,9 @@ static uint32_t linear_call(Emit *e, CExpr *x) {
   CExpr *item = x->args;
   for (size_t i = 0; item && i < signature->param_count; ++i, item = item->next) {
     CType *parameter = signature->params[i];
+    if (direct && parameter->kind == C_ULONG && direct->type->params[i]->size_alias) {
+      parameter = direct->type->params[i];
+    }
     uint32_t v = linear_value(e, item);
     CObject fields;
     if (split && split_record(e, parameter, &fields)) {
@@ -4206,6 +4209,8 @@ static uint32_t linear_call(Emit *e, CExpr *x) {
         e->number_call = here(e);
       }
       value = typed_cast(e, value, c99_int_type(C_DOUBLE), result);
+    } else if (direct && result->kind == C_ULONG && direct->type->base->size_alias) {
+      value = typed_cast(e, value, direct->type->base, result);
     } else if (!direct && !sret) {
       value = linear_abi_unbox(e, value, result);
     }

@@ -124,10 +124,7 @@ static inline int __c_tz_dst(zx_value type) {
 
 static inline struct tm *localtime_rz(timezone_t z, const time_t *timer,
                                       struct tm *out) {
-  /* Reject instants beyond the struct tm year range before applying an offset. */
-  if (*timer < (__year_start(INT_MIN + 1900L) - 8) * 86400L ||
-      *timer > (__year_start(INT_MAX + 1901L) + 8) * 86400L) {
-    errno = EOVERFLOW;
+  if (!__c_local_range(timer)) {
     return NULL;
   }
   zx_value type = __c_tz_type_at(z->data, *timer);

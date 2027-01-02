@@ -3374,6 +3374,12 @@ static void external_declaration(C99 *c) {
       if (known && known->storage == 3 && c99_compatible_type(known->type, type, 1)) {
         continue;
       }
+      if (!c->linux_c && type->kind == C_UINT && !strcmp(name, "size_t")) {
+        CType *alias = node_memory(c, sizeof *alias);
+        *alias = *type;
+        alias->size_alias = 1;
+        type = alias;
+      }
       CVar *var = declare_in(c, scope, name, type, storage);
       var->line = line;
       var->file = file;

@@ -1,4 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -27,6 +29,16 @@ int main(void) {
       utc.tm_min != 34 || utc.tm_sec != 56 || utc.tm_wday != 2 || utc.tm_yday != 59 ||
       utc.tm_isdst != 0) {
     return 4;
+  }
+  time_t limit = INT64_MAX;
+  errno = 0;
+  if (localtime_r(&limit, &local) || errno != EOVERFLOW) {
+    return 5;
+  }
+  limit = INT64_MIN;
+  errno = 0;
+  if (gmtime_r(&limit, &utc) || errno != EOVERFLOW) {
+    return 6;
   }
   puts("time_r ok");
   return 0;

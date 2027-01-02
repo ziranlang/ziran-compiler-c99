@@ -104,6 +104,16 @@ static inline time_t __c_wall_seconds(const struct tm *t) {
   return days * 86400L + t->tm_hour * 3600L + t->tm_min * 60L + t->tm_sec;
 }
 
+static inline int __c_local_range(const time_t *timer) {
+  /* Reject instants beyond the struct tm year range before applying an offset. */
+  if (*timer < (__year_start(INT_MIN + 1900L) - 8) * 86400L ||
+      *timer > (__year_start(INT_MAX + 1901L) + 8) * 86400L) {
+    errno = EOVERFLOW;
+    return 0;
+  }
+  return 1;
+}
+
 #ifdef __ZIRAN_POSIX_TIME
 #include <__timezone.h>
 #endif
@@ -126,6 +136,9 @@ static inline struct tm *__c_localtime(const time_t *timer, struct tm *out) {
     return value;
   }
 #endif
+  if (!__c_local_range(timer)) {
+    return NULL;
+  }
   int offset = -__local_offset(*timer);
   time_t local = *timer + offset;
   struct tm *result = __c_gmtime(&local, out);
