@@ -384,6 +384,7 @@ typedef struct {
 } RecordPair;
 
 typedef struct {
+  CType *link_declaration;
   RecordPair *items;
   size_t count, capacity;
   RecordPair local[32];
@@ -476,7 +477,15 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
       return 0;
     }
     for (size_t i = 0; i < a->param_count; i++) {
-      if (!compatible_type(a->params[i], b->params[i], seen, same_unit, 1)) {
+      CType *decl = a->params[i], *def = b->params[i];
+      /* Foreign C ABI declarations can erase object pointer parameters to
+       * void *. Keep callbacks, nested types and typed declarations strict. */
+      if (a == seen->link_declaration && decl->kind == C_POINTER &&
+          decl->base->kind == C_VOID && def->kind == C_POINTER &&
+          def->base->kind != C_FUNCTION && def->base->kind != C_VOID) {
+        continue;
+      }
+      if (!compatible_type(decl, def, seen, same_unit, 1)) {
         return 0;
       }
     }
@@ -545,6 +554,7 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
 
 int c99_compatible_type(CType *left, CType *right, int same_unit) {
   RecordPairs pairs;
+  pairs.link_declaration = same_unit ? NULL : left;
   pairs.items = pairs.local;
   pairs.count = 0;
   pairs.capacity = sizeof pairs.local / sizeof *pairs.local;

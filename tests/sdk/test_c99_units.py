@@ -334,6 +334,15 @@ int add(int n) { return local() + n + from_peer(); }
         invoke('check', 'main.c', 'add.c', error='undefined reference')
         (work / 'duplicate.c').write_text('int add(int a) { return a; }\n')
         invoke('check', *files, 'duplicate.c', error='multiple definitions')
+        # Foreign declarations erase direct object pointers, never callbacks.
+        entry.write_text('extern int fill(void *);\n'
+                         'int main(void) { long n = 0; return fill(&n) || n != 42; }\n')
+        unit.write_text('int fill(long *n) { *n = 42; return 0; }\n')
+        invoke('build', entry, unit, '-o', 'pointer.zx')
+        invoke('run', 'pointer.zx')
+        for param in ['long n', 'int (*callback)(void)']:
+            unit.write_text(f'int fill({param}) {{ return 0; }}\n')
+            invoke('check', entry, unit, error="incompatible declaration of 'fill'")
         # Reuse a recursive record across calls, then compare a different
         # partner with the same layout and an incompatible nested member.
         record = 'struct Node { struct Node *next; int value; };\n'
