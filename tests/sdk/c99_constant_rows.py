@@ -52,7 +52,8 @@ def main():
         graph = json.loads(subprocess.check_output([HOST, 'inspect', image, '--graph'], cwd=ROOT))
         ops = [op['op'] for fn in graph['graph']['functions'] if fn['name'] == '__c_init'
                for block in fn['blocks'] for op in block['instructions']]
-        assert ops.count('store') == 3, ops.count('store')
+        # One loop writes the addresses of all three columns of texts.
+        assert ops.count('store') == 1, ops.count('store')
         assert ops.count('memory') < 12, ops.count('memory')
         sparse = Path(tmp) / 'sparse.zx'
         src.write_text('static char t[2][65536] = {"x", "y"};\n'
@@ -65,7 +66,7 @@ def main():
         result = subprocess.run([HOST, 'build', src, '--target', 'zx', '-o', Path(tmp) / 'bad.zx'],
                                 cwd=ROOT, capture_output=True, text=True)
         assert result.returncode and 'string initializer exceeds the array' in result.stderr, result
-        print('PASS string tables, null pointers, integer flags and one relocation per column')
+        print('PASS string tables, null pointers, integer flags and one relocation loop for all columns')
 
 
 if __name__ == '__main__':

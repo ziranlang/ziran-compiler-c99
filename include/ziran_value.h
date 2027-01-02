@@ -61,6 +61,9 @@ zx_value __zxv_list(zx_value first, ...);
 zx_value __zxv_record(const char *key, ...);
 zx_value __zxv_number(double number);
 double __zxv_as_number(zx_value value);
+/* The number that VALUE is. Gives 1 for true and 0 for any other value, so that an
+ * argument or a field that is missing counts as 0. */
+double __zxv_plain_number(zx_value value);
 zx_value __zxv_boolean(int value);
 zx_value __zxv_undefined(void);
 /* A new array of every argument the enclosing function was called with,
@@ -180,7 +183,12 @@ zx_value __zxv_bind(zx_value (*function)(zx_value context, zx_value arguments),
 zx_value __zxv_bind_method(zx_value (*function)(zx_value context, zx_value arguments),
                            zx_value context);
 /* A non-constructible function whose call with the receiver T and arguments
- * A runs function(context, [T, ...A]); it reports NAME and LENGTH. */
+ * A runs function(context, [T, ...A]); it reports NAME and LENGTH.
+ *
+ * Without a length it is a method that all objects of a class share, as a field of
+ * their prototype, and CONTEXT a list or undefined: the call then runs
+ * function([T, ...context], A) or function(T, A). Reading it from an object gives a
+ * function that belongs to this object. */
 zx_value __zxv_bind_receiver(zx_value (*function)(zx_value context, zx_value arguments),
                              zx_value context, zx_value name, zx_value length);
 zx_value __zxv_method0(zx_value receiver, const char *method);
@@ -196,6 +204,7 @@ zx_value __zxv_method3(zx_value receiver, const char *method, zx_value a, zx_val
 #define zxv_record __zxv_record
 #define zxv_number __zxv_number
 #define zxv_as_number __zxv_as_number
+#define zxv_plain_number __zxv_plain_number
 #define zxv_boolean __zxv_boolean
 #define zxv_undefined __zxv_undefined
 #define zxv_arguments __zxv_arguments
@@ -475,8 +484,9 @@ void __zxv_error_text(zx_value function);
 #define zxv_append __zxv_append
 /* Strict object operations: OBJECT must be an object, KEY a string or a
  * symbol and ARGUMENTS a dense array; any other operand is an engine error.
- * property_get reads for RECEIVER; property_set writes for RECEIVER and
- * gives 1, or 0 when refused; property_keys lists every own string and
+ * property_get reads for RECEIVER, and without one gives a method that the
+ * objects of a class share as it is, bound to none of them; property_set writes for
+ * RECEIVER and gives 1, or 0 when refused; property_keys lists every own string and
  * symbol key; prevent_extensions gives 1 or 0. call_this calls FUNCTION with
  * THIS; construct runs [[Construct]] with NEW_TARGET, failing as `new` does
  * for a non-constructor; is_constructor tests [[Construct]]. */

@@ -67,6 +67,7 @@ enum {
   HELPER_BIND_METHOD,
   HELPER_METHOD,
   HELPER_NUMBER, /* the number of any other value, for __zxv_as_number */
+  HELPER_PLAIN,  /* 1 for true and 0 for any other value, for __zxv_plain_number */
   HELPER_ORDER,  /* the order of values of two kinds, for __zxv_less_equal */
   HELPER_COUNT
 };
@@ -95,8 +96,9 @@ static uint32_t helper_offset(const C99 *c, int helper) {
 }
 
 static const char *const helper_names[HELPER_COUNT] = {
-    "__c_value_bind",  "__c_value_callback", "__c_value_partial", "__c_value_forward",
-    "__c_bind_method", "<lambda>",           "__c_number",        "__c_order"};
+    "__c_value_bind",    "__c_value_callback", "__c_value_partial",
+    "__c_value_forward", "__c_bind_method",    "<lambda>",
+    "__c_number",        "__c_plain_number",   "__c_order"};
 
 typedef struct {
   uint32_t *data;
@@ -152,6 +154,7 @@ struct CStatic {
   CStaticRef *literals; /* strings addressed by a removable const table */
   CStaticRef *owners;   /* initializers that reference this literal */
   uint32_t first, end;  /* removable table initialization */
+  int text_columns;     /* pointers to text in a row, for the shared loop */
   CWords users;         /* lowered functions that take this literal's address */
   CStatic *next;
 };
@@ -166,6 +169,7 @@ typedef struct {
   CStatic **literal_slots;
   size_t literal_count, literal_capacity;
   size_t static_bytes, static_align;
+  size_t text_tables;    /* where the list for the shared loop is, or 0 */
   CStatic *static_owner; /* object whose initializer is being scanned */
   uint32_t slots;        /* one static slot plus helpers plus functions */
   uint32_t shared_module;
@@ -1588,6 +1592,7 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
     size_t arity;
   } operations[] = {{"number", 1},
                     {"as_number", 1},
+                    {"plain_number", 1},
                     {"undefined", 0},
                     {"arguments", 0},
                     {"empty_string", 0},
@@ -1848,10 +1853,10 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
   uint32_t result = 0;
   if (!strcmp(op, "number")) {
     result = a;
-  } else if (!strcmp(op, "as_number")) {
+  } else if (!strcmp(op, "as_number") || !strcmp(op, "plain_number")) {
     C99 *c = e->m->c;
-    result = TEMP(e, UNARY, UNARY_POS, a,
-                  c->function_base + helper_offset(c, HELPER_NUMBER));
+    int helper = *op == 'p' ? HELPER_PLAIN : HELPER_NUMBER;
+    result = TEMP(e, UNARY, UNARY_POS, a, c->function_base + helper_offset(c, helper));
   } else if (!strcmp(op, "undefined")) {
     result = undefined_value(e);
   } else if (!strcmp(op, "arguments")) {
@@ -3892,6 +3897,7 @@ static int leaf_builtin(const char *name) {
                                            "__zxv_equal",
                                            "__zxv_number",
                                            "__zxv_as_number",
+                                           "__zxv_plain_number",
                                            "__zxv_boolean",
                                            "__zxv_truth",
                                            "__zxv_undefined",
@@ -4578,9 +4584,8 @@ static int table_bytes(C99 *c, CType *type, CExpr *init, unsigned char *out,
 /* Store string addresses relative to the module until its static block has
  * been allocated. Only pack complete rows with the same pointer columns.
  * Validate the whole table before recording any linker dependencies. */
-static int string_rows(Emit *e, CType *row, CExpr *items, size_t stride,
+static int string_rows(C99 *c, CType *row, CExpr *items, size_t stride,
                        unsigned char *bytes) {
-  C99 *c = e->m->c;
   if (row->kind != C_POINTER && (row->kind != C_RECORD || row->record->is_union)) {
     return 0;
   }
@@ -4630,8 +4635,9 @@ static int string_rows(Emit *e, CType *row, CExpr *items, size_t stride,
   return 1;
 }
 
-static void relocate_strings(Emit *e, uint32_t at, CType *row, CExpr *items,
-                             size_t stride, size_t size, unsigned char *bytes) {
+/* Writes the places of the texts into BYTES and says whether a pointer is null. */
+static int relative_strings(Emit *e, CType *row, CExpr *items, size_t stride,
+                            unsigned char *bytes) {
   CMember *fields = row->kind == C_RECORD ? row->record->members : NULL;
   unsigned char *dest = bytes;
   int nullable = 0;
@@ -4657,6 +4663,13 @@ static void relocate_strings(Emit *e, uint32_t at, CType *row, CExpr *items,
       field = field ? field->next : NULL;
     } while (field);
   }
+  return nullable;
+}
+
+static void relocate_strings(Emit *e, uint32_t at, CType *row, CExpr *items,
+                             size_t stride, size_t size, unsigned char *bytes) {
+  CMember *fields = row->kind == C_RECORD ? row->record->members : NULL;
+  int nullable = relative_strings(e, row, items, stride, bytes);
   linear_data(e, at, (const char *)bytes, size, 0);
   uint32_t cursor = fresh(e), end = linear_offset(e, at, size);
   move(e, cursor, at);
@@ -4712,12 +4725,111 @@ static int linear_table(Emit *e, uint32_t at, CType *type, CExpr *init) {
   if (packed) {
     linear_data(e, at, (const char *)bytes, size, 0);
   } else if (bytes && count * columns >= TABLE_CELLS &&
-             string_rows(e, type->base, init->args, size / count, bytes)) {
+             string_rows(e->m->c, type->base, init->args, size / count, bytes)) {
     relocate_strings(e, at, type->base, init->args, size / count, size, bytes);
     packed = 1;
   }
   free(bytes);
   return packed;
+}
+
+/* A unit with many tables of texts fills them with their places in the static block,
+ * and one loop over a list of the columns then makes these addresses. The list has the
+ * first byte of a column, its end and its stride. */
+enum { TEXT_CELLS = 24, TEXT_LIST_WORDS = 3 };
+
+static size_t initializer_length(const CExpr *init) {
+  size_t count = 0;
+  for (const CExpr *item = init->args; item; item = item->next) {
+    count++;
+  }
+  return count;
+}
+
+static void place_text_tables(CModule *m) {
+  size_t cells = 0, columns = 0;
+  for (CStatic *s = m->statics; s; s = s->next) {
+    CType *type = s->var ? s->var->type : NULL, *row = type ? type->base : NULL;
+    if (!type || type->kind != C_ARRAY || !s->init || s->init->kind != CX_INITIALIZER ||
+        !s->init->args || !s->init->args->next ||
+        initializer_length(s->init) != type->count) {
+      continue;
+    }
+    size_t size = c99_sizeof(m->c, type);
+    unsigned char *bytes = calloc(size, 1);
+    if (bytes && string_rows(m->c, row, s->init->args, size / type->count, bytes)) {
+      int texts = row->kind == C_POINTER;
+      for (CMember *field = texts ? NULL : row->record->members; field;
+           field = field->next) {
+        texts += field->type->kind == C_POINTER;
+      }
+      s->text_columns = texts;
+      columns += (size_t)texts;
+      cells += (size_t)texts * type->count;
+    }
+    free(bytes);
+  }
+  if (cells < TEXT_CELLS) {
+    for (CStatic *s = m->statics; s; s = s->next) {
+      s->text_columns = 0;
+    }
+    return;
+  }
+  m->text_tables = (m->static_bytes + 7) / 8 * 8;
+  m->static_bytes = m->text_tables + 4 * TEXT_LIST_WORDS * columns;
+}
+
+static void text_table(Emit *e, CStatic *s, uint32_t at, CWords *list) {
+  CType *type = s->var->type, *row = type->base;
+  size_t size = c99_sizeof(e->m->c, type), stride = size / type->count;
+  unsigned char *bytes = calloc(size, 1);
+  if (!bytes || !string_rows(e->m->c, row, s->init->args, stride, bytes)) {
+    zx_error("out of memory");
+  }
+  relative_strings(e, row, s->init->args, stride, bytes);
+  linear_data(e, at, (const char *)bytes, size, 0);
+  free(bytes);
+  CMember *field = row->kind == C_RECORD ? row->record->members : NULL;
+  do {
+    if (!field || field->type->kind == C_POINTER) {
+      size_t first = s->offset + (field ? field->offset : 0);
+      words_push(list, (uint32_t)first);
+      words_push(list, (uint32_t)(first + size));
+      words_push(list, (uint32_t)stride);
+    }
+    field = field ? field->next : NULL;
+  } while (field);
+}
+
+static void text_addresses(Emit *e, CWords *list) {
+  size_t size = 4 * list->count;
+  unsigned char *bytes = resize_array(NULL, size, 1);
+  for (size_t i = 0; i < size; i++) {
+    bytes[i] = (unsigned char)(list->data[i / 4] >> (8 * (i % 4)));
+  }
+  uint32_t at = linear_offset(e, e->static_reg, e->m->text_tables);
+  linear_data(e, at, (const char *)bytes, size, 0);
+  free(bytes);
+  uint32_t item = fresh(e), cursor = fresh(e), last = linear_offset(e, at, size);
+  move(e, item, at);
+  uint32_t outer = here(e), part[TEXT_LIST_WORDS];
+  for (uint32_t i = 0; i < TEXT_LIST_WORDS; i++) {
+    part[i] = TEMP(e, TYPED_LOAD, ZX_LOAD_I32, linear_offset(e, item, 4 * i));
+  }
+  move(e, cursor, typed_op(e, ZX01_I32, ZX01_ADD, e->static_reg, part[0]));
+  uint32_t end = typed_op(e, ZX01_I32, ZX01_ADD, e->static_reg, part[1]);
+  uint32_t inner = here(e);
+  uint32_t offset = TEMP(e, TYPED_LOAD, ZX_LOAD_I32, cursor);
+  uint32_t missing =
+      typed_compare(e, ZX01_I32, 0, offset, linear_word_const(e, UINT32_MAX));
+  uint32_t address = typed_op(e, ZX01_I32, ZX01_ADD, e->static_reg, offset);
+  address = TEMP(e, TYPED_SELECT, missing, linear_word_const(e, 0), address);
+  linear_store(e, cursor, address, linear_word());
+  move(e, cursor, typed_op(e, ZX01_I32, ZX01_ADD, cursor, part[2]));
+  EMIT(e, BRANCH, typed_compare(e, ZX01_I32, 0, cursor, end), inner);
+  move(e, item, linear_offset(e, item, 4 * TEXT_LIST_WORDS));
+  EMIT(e, BRANCH, typed_compare(e, ZX01_I32, 0, item, last), outer);
+  clear_above(e, e->reserved);
 }
 
 static void linear_init(Emit *e, uint32_t base, CType *type, CExpr *init) {
@@ -5451,7 +5563,11 @@ static void emit_linear_init(CModule *m, CFn *init, uint32_t index) {
     TEMP(&e, CALL, function);
     clear_above(&e, e.reserved);
   }
+  CWords texts = {0};
   for (int deferred = 0; deferred < 2; deferred++) {
+    if (deferred && texts.count) {
+      text_addresses(&e, &texts);
+    }
     for (CStatic *s = m->statics; s; s = s->next) {
       if (!s->var || !s->init || static_data(s->init) == deferred) {
         continue;
@@ -5474,7 +5590,9 @@ static void emit_linear_init(CModule *m, CFn *init, uint32_t index) {
                       s->var->type->kind == C_ARRAY &&
                       (s->var->type->base->qualifiers & C_QUAL_CONST);
       e.initializing_table = removable ? s : NULL;
-      if (!linear_table(&e, at, s->var->type, s->init)) {
+      if (s->text_columns) {
+        text_table(&e, s, at, &texts);
+      } else if (!linear_table(&e, at, s->var->type, s->init)) {
         linear_init(&e, at, s->var->type, s->init);
       }
       clear_above(&e, e.reserved);
@@ -5485,6 +5603,7 @@ static void emit_linear_init(CModule *m, CFn *init, uint32_t index) {
       }
     }
   }
+  words_free(&texts);
   /* A pointer table and the strings it references are needed by the same
    * functions. Wait for later initializers that can also take its address.
    * Other static uses record the module initializer itself as a user. */
@@ -6116,6 +6235,16 @@ static void emit_helper(CModule *m, int helper, uint32_t index, const CFn *targe
     EMIT(&h, RETURN, TEMP(&h, CALL, TEMP(&h, BUILTIN, ZX_BUILTIN_NUMBER), value));
     break;
   }
+  case HELPER_PLAIN: {
+    static const unsigned char any[] = {255};
+    helper_begin(&h, m, index, helper, 1, any);
+    uint32_t on = TEMP(&h, ARITH, BIN_EQ, TEMP(&h, LOCAL_GET, 0), TEMP(&h, BOOLEAN, 1));
+    uint32_t other = EMIT(&h, BRANCH, on, 0);
+    EMIT(&h, RETURN, number(&h, 1));
+    patch(&h, other, 1, here(&h));
+    EMIT(&h, RETURN, number(&h, 0));
+    break;
+  }
   default:
     return;
   }
@@ -6641,6 +6770,8 @@ static void reach_expr(Reach *r, CExpr *e) {
       r->c->helper_mask |= 3u << helper;
     } else if (!strcmp(var->name, "__zxv_as_number")) {
       r->c->helper_mask |= 1u << HELPER_NUMBER;
+    } else if (!strcmp(var->name, "__zxv_plain_number")) {
+      r->c->helper_mask |= 1u << HELPER_PLAIN;
     } else if (!strcmp(var->name, "__zxv_less_equal")) {
       r->c->helper_mask |= 1u << HELPER_ORDER;
     }
@@ -7178,6 +7309,9 @@ void c99_lower(C99 *c) {
     }
   }
   group_static_strings(mod);
+  if (!c->alt_frame && !c->page_address && !c->view_address) {
+    place_text_tables(mod);
+  }
   uint32_t function_base = c->function_base;
   /* Helpers, closures and public exports already have stable slots. */
   mod->slots = c->reserved_slots;

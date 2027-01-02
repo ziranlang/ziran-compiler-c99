@@ -7,17 +7,17 @@
  * The checker keeps what a program has found out about its values across such a call.
  */
 static const char *const reading_functions[] = {
-    "array",       "as_number",   "bind",        "boolean",     "bytes_from",
-    "char",        "char_code",   "concat",      "decode_utf8", "digits",
-    "element",     "ends_with",   "equal",       "error",       "find",
-    "find_last",   "get",         "host_locale", "index",       "is_array",
-    "is_bytes",    "is_closure",  "is_number",   "is_string",   "json_parse_safe",
-    "keys",        "length",      "less_equal",  "list",        "literal_string",
-    "local_time",  "now",         "null",        "number",      "object",
-    "own_keys",    "random_id",   "range",       "range_error", "record",
-    "same",        "starts_with", "text_hash",   "throw",       "to_string",
-    "truth",       "type_error",  "typeof",      "undefined",   "units",
-    "units_after", "units_from",  "value_type"};
+    "array",        "as_number",   "bind",        "boolean",     "bytes_from",
+    "char",         "char_code",   "concat",      "decode_utf8", "digits",
+    "element",      "ends_with",   "equal",       "error",       "find",
+    "find_last",    "get",         "host_locale", "index",       "is_array",
+    "is_bytes",     "is_closure",  "is_number",   "is_string",   "json_parse_safe",
+    "keys",         "length",      "less_equal",  "list",        "literal_string",
+    "local_time",   "now",         "null",        "number",      "object",
+    "plain_number", "own_keys",    "random_id",   "range",       "range_error",
+    "record",       "same",        "starts_with", "text_hash",   "throw",
+    "to_string",    "truth",       "type_error",  "typeof",      "undefined",
+    "units",        "units_after", "units_from",  "value_type"};
 
 static int function_only_reads(C99 *c, CFn *fn, const CFn *caller);
 
