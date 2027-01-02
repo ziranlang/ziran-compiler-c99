@@ -32,7 +32,6 @@ double __c_math_tan(double);
 double __c_math_asin(double);
 double __c_math_acos(double);
 double atan(double);
-double atan2(double, double);
 double __c_math_pow(double, double);
 double __c_math_exp(double);
 double __c_math_log(double);
@@ -40,7 +39,6 @@ double __c_math_log2(double);
 double __c_math_log10(double);
 double __c_math_sqrt(double);
 double cbrt(double);
-double __c_math_hypot(double, double);
 
 /* Explicit rounding functions honor the portable environment. */
 static inline double rint(double value) {
@@ -68,7 +66,6 @@ double asinh(double);
 double __c_math_atanh(double);
 double __c_math_sinh(double);
 double __c_math_cosh(double);
-double tanh(double);
 double __c_math_log1p(double);
 double __c_math_expm1(double);
 double trunc(double);
@@ -183,10 +180,6 @@ static inline double expm1(double x) {
 
 static inline double pow(double x, double y) {
   return __c_math_result(x, y, __c_math_pow(x, y));
-}
-
-static inline double hypot(double x, double y) {
-  return __c_math_result(x, y, __c_math_hypot(x, y));
 }
 
 static inline double fmod(double x, double y) {
@@ -548,6 +541,20 @@ static inline double fma(double x, double y, double z) {
     }
   }
   return scalbn(total, scale);
+}
+
+#include "../../../../../modules/math/ziran_precise.h"
+
+static inline double hypot(double x, double y) {
+  return __c_math_result(x, y, ziran_precise_hypot(x, y));
+}
+
+static inline double atan2(double y, double x) {
+  return ziran_precise_atan2(y, x);
+}
+
+static inline double tanh(double x) {
+  return ziran_precise_tanh(x);
 }
 
 static inline double scalbln(double x, long n) {
