@@ -219,8 +219,8 @@ static void alignment_attribute(C99 *c, const CTok *token) {
   if (!align || (align & (align - 1))) {
     c99_error(c, token->line, token->file, "an alignment must be a power of two");
   }
-  if (!c->linux_c && align > 16) {
-    c99_error(c, token->line, token->file, "portable alignment exceeds 16 bytes");
+  if (!c->linux_c && align > INT32_MAX) {
+    c99_error(c, token->line, token->file, "alignment exceeds the portable address range");
   }
   if (align > a->align) {
     a->align = align;

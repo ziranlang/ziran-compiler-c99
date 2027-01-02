@@ -7,6 +7,7 @@ import tempfile
 SDK = Path(__file__).resolve().parents[6]
 COMPILER = SDK / 'build/ziran-compile'
 HEAD = '''#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 typedef struct __attribute__((packed)) {
     unsigned char tag;
@@ -21,10 +22,14 @@ union __attribute__((packed)) Either { unsigned int word; unsigned char raw[5]; 
 struct __attribute__((packed)) Flex { unsigned char tag; unsigned int tail[]; };
 union __attribute__((aligned(16))) Block { char bytes[9]; };
 struct Mixed { char tag; char data __attribute__((__aligned__(8))); };
+union __attribute__((aligned(256))) Table { unsigned char first; };
+extern const union Table tables[2];
 Packet adjust(Packet p);
 '''
 CODE = '''#include "types.h"
 int main(void) {
+    printf("%d %d %d %d\\n", (int)_Alignof(union Table), (int)sizeof(union Table),
+           (int)((uintptr_t)&tables[1] % 256), tables[1].first);
     Packet items[2] = {{49, 2.5f, 320}, {52, 4.75f, 71}};
     items[1] = adjust(items[1]);
     struct Outer outer = {8, {9, 5.5f, 310}, {7, 2.25f, 372}};
@@ -46,6 +51,7 @@ int main(void) {
 }
 '''
 HELPER = '''#include "types.h"
+const union Table tables[2] = {{17}, {93}};
 Packet adjust(Packet p) {
     p.weight = p.weight + 1.5f;
     p.count += p.tag;
@@ -63,7 +69,8 @@ def test(work):
     peer.write_text(HELPER)
     subprocess.run(['cc', '-std=c11', '-O2', main, peer, '-o', native], check=True)
     expected = subprocess.check_output([native])
-    assert expected.splitlines()[0] == b'7 1 1 5 12 5 12 8 20 13', expected
+    assert expected.splitlines()[0] == b'256 256 0 93', expected
+    assert expected.splitlines()[1] == b'7 1 1 5 12 5 12 8 20 13', expected
     subprocess.run([COMPILER, 'build', main, peer, '--target', 'zx', '-o', image],
                    check=True, env=env, timeout=30)
     subprocess.run([SDK / 'spec/zx-spec/build/zx01-check', image],
@@ -74,7 +81,7 @@ def test(work):
     assert actual == expected, (actual, expected)
     for decl, error in [
         ('struct __attribute__((aligned(3))) X { int x; };', 'power of two'),
-        ('struct __attribute__((aligned(32))) X { int x; };', 'exceeds 16'),
+        ('struct __attribute__((aligned(2147483648ULL))) X { int x; };', 'portable address range'),
         ('struct __attribute__((packed)) X { int a:3; };', 'bit-field'),
         ('struct X { unsigned int a:4 __attribute__((packed)); };', 'bit-field'),
         ('struct X { int a; }; struct __attribute__((packed)) X x;', 'requires'),

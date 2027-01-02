@@ -165,7 +165,7 @@ typedef struct {
   CStatic *statics, *statics_tail;
   CStatic **literal_slots;
   size_t literal_count, literal_capacity;
-  size_t static_bytes;
+  size_t static_bytes, static_align;
   CStatic *static_owner; /* object whose initializer is being scanned */
   uint32_t slots;        /* one static slot plus helpers plus functions */
   uint32_t shared_module;
@@ -524,6 +524,10 @@ static void static_register_var(CModule *m, CVar *var, CExpr *init) {
   if (var->static_entry) {
     var->static_entry->init = init;
     return;
+  }
+  size_t align = c99_align(var->type);
+  if (align > m->static_align) {
+    m->static_align = align;
   }
   if (var->slot < 0) {
     m->static_bytes = static_place_var(m->c, m->static_bytes, var);
@@ -2775,7 +2779,7 @@ static size_t linear_frame_offset(Emit *e, CType *type) {
   }
   size_t bytes = c99_sizeof(e->m->c, type), align = c99_align(type);
   if (align > 16) {
-    align = 16;
+    linear_unsupported(e, NULL, "automatic storage with alignment above 16 bytes");
   }
   size_t offset = (e->frame_bytes + align - 1) / align * align;
   e->frame_bytes = offset + (bytes ? bytes : 1);
@@ -5386,9 +5390,20 @@ static void emit_linear_init(CModule *m, CFn *init, uint32_t index) {
   }
   e.registers = closure;
   uint32_t one = linear_word_const(&e, 1);
-  uint32_t bytes = linear_word_const(&e, (uint32_t)m->static_bytes);
+  /* Object offsets already respect their alignment. Round the unit base up
+   * inside its permanent allocation when the heap alignment is insufficient. */
+  size_t padding = m->static_align > 16 ? m->static_align - 1 : 0;
+  if (m->static_bytes > INT_MAX - padding) {
+    c99_error(c, 1, c->file, "static storage exceeds the portable address range");
+  }
+  uint32_t bytes = linear_word_const(&e, (uint32_t)(m->static_bytes + padding));
   e.static_reg = fresh(&e);
   EMIT(&e, TYPED_MEMORY, e.static_reg, ZX_MEMORY_ZEROED, one, bytes, one);
+  if (padding) {
+    uint32_t end = linear_offset(&e, e.static_reg, padding);
+    uint32_t mask = linear_word_const(&e, ~(uint32_t)padding);
+    e.static_reg = typed_op(&e, ZX01_I32, ZX01_BAND, end, mask);
+  }
   linear_slot_set(&e, SLOT_STATIC_BLOCK, ZX01_I32, e.static_reg);
   e.reserved = e.registers;
   /* Promoted objects have the same C zero value as objects in linear memory,
