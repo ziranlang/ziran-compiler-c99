@@ -763,7 +763,7 @@ static int constant_of(Reader *r, CExpr *e, Constant *k) {
     return 1;
   case CX_FLOAT:
     k->is_float = 1;
-    k->number = e->type->kind == C_FLOAT ? (float)e->number : e->number;
+    k->number = e->type->kind == C_FLOAT ? (float)e->payload.number : e->payload.number;
     return 1;
   case CX_CAST:
     return e->type->kind != C_VOID && constant_of(r, e->a, k) &&
@@ -2178,7 +2178,8 @@ static uint32_t vector_value(Reader *r, CExpr *e) {
     refuse(r, e, "this vector operation");
   }
   if (e->length != count || e->type->kind != (result == MT_I32 ? C_INT : C_VECTOR) ||
-      e->number < 0 || e->number > (e->integer == MX_SHUFFLE_32 ? 255 : 0)) {
+      e->payload.number < 0 ||
+      e->payload.number > (e->integer == MX_SHUFFLE_32 ? 255 : 0)) {
     c99_error(r->c, e->line, e->file, "invalid vector operation");
   }
   uint32_t args[2] = {NONE, NONE};
@@ -2192,7 +2193,7 @@ static uint32_t vector_value(Reader *r, CExpr *e) {
   uint32_t to = fresh(r, result);
   MachineOp *op = emit(r, MO_VECTOR, MT_V128, to, args[0], args[1]);
   op->kind = (unsigned char)e->integer;
-  op->value = (int64_t)e->number;
+  op->value = (int64_t)e->payload.number;
   return to;
 }
 
@@ -2299,7 +2300,7 @@ static uint32_t value(Reader *r, CExpr *e) {
     return constant(r, machine_type(e->type),
                     integer_bits((int64_t)e->integer, e->type));
   case CX_FLOAT:
-    return float_constant(r, machine_type(e->type), e->number);
+    return float_constant(r, machine_type(e->type), e->payload.number);
   case CX_NAME:
   case CX_MEMBER:
   case CX_INDEX: {

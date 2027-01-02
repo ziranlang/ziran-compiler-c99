@@ -449,7 +449,7 @@ static CExpr *builtin_arguments(C99 *c, CExpr *e, size_t count, CType *const *ty
 
 static CExpr *float_constant(C99 *c, double value, int kind) {
   CExpr *e = new_expr(c, CX_FLOAT);
-  e->number = value;
+  e->payload.number = value;
   e->type = c99_int_type(kind);
   return e;
 }
@@ -472,7 +472,7 @@ static CExpr *vector_builtin(C99 *c) {
   e->integer = (unsigned long long)const_int(c, constant_expression(c));
   expect(c, ',', "','");
   /* The constant of a shift or shuffle, 0 for the others. */
-  e->number = (double)const_int(c, constant_expression(c));
+  e->payload.number = (double)const_int(c, constant_expression(c));
   CExpr **tail = &e->args;
   while (accept(c, ',')) {
     CExpr *argument = assignment_expression(c);

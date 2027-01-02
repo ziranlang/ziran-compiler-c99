@@ -305,17 +305,21 @@ enum {
 
 struct CExpr {
   int kind;
-  CType *type;
   int op;
+  CType *type;
   unsigned long long integer;
-  double number;
+
+  union {
+    double number;             /* CX_FLOAT or the immediate of CB_VECTOR */
+    const char *resource_path; /* CX_CALL importing a binary resource */
+  } payload;
+
   const char *text;
   size_t length;
   CType *cast;
   CExpr *a, *b, *c;
   CExpr *args;
   SourceModule *import;
-  const char *resource_path;
   CExpr *next;
   CFn *bound_target;
   size_t line;

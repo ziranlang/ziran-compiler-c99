@@ -1357,7 +1357,7 @@ static int pure_export_value(C99 *c, CExpr *x) {
     }
     const char *name = x->a->text;
     if (!strcmp(name, "__zxv_import")) {
-      return x->import != NULL || x->resource_path != NULL;
+      return x->import != NULL || x->payload.resource_path != NULL;
     }
     if (strcmp(name, "__zxv_callback") && strcmp(name, "__zxv_bind") &&
         strcmp(name, "__zxv_bind_method") && strcmp(name, "__zxv_number") &&
@@ -1518,9 +1518,9 @@ static uint32_t value_intrinsic(Emit *e, CExpr *expr, const char *name) {
     }
     return result;
   }
-  if (expr->resource_path) {
+  if (expr->payload.resource_path) {
     SourceAsset *asset = frontend_asset(e->m->c->frontend, &e->m->c->module->source, 0,
-                                        expr->resource_path, 0, 0);
+                                        expr->payload.resource_path, 0, 0);
     return TEMP(e, RESOURCE, asset->index);
   }
   if (expr->import) {
@@ -2417,7 +2417,7 @@ static uint32_t typed_value(Emit *e, CExpr *expr) {
   case CX_INT:
     return typed_integer(e, expr->type, expr->integer);
   case CX_FLOAT:
-    return typed_number(e, expr->type, expr->number);
+    return typed_number(e, expr->type, expr->payload.number);
   case CX_NAME: {
     CVar *var = (CVar *)expr->cast;
     return var->storage == 4 ? typed_integer(e, expr->type, (uint64_t)var->enum_value)
@@ -4471,7 +4471,7 @@ static int table_number(C99 *c, CExpr *expr, double *value) {
              (expr->type->kind != C_DOUBLE && expr->type->kind != C_FLOAT)) {
     return 0;
   } else if (expr->kind == CX_FLOAT) {
-    *value = expr->number;
+    *value = expr->payload.number;
   } else if ((expr->kind == CX_CAST ||
               (expr->kind == CX_UNARY && (expr->op == '-' || expr->op == '+'))) &&
              table_number(c, expr->a, value)) {

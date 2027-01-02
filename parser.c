@@ -364,10 +364,11 @@ static uint64_t const_eval(C99 *c, CExpr *e) {
       return const_integer_bits(const_eval(c, e->a->a), e->type);
     }
     if (e->a->kind == CX_FLOAT && e->type->kind == C_BOOL) {
-      return e->a->number != 0;
+      return e->a->payload.number != 0;
     }
-    if (e->a->kind == CX_FLOAT && e->a->number >= -0x1p63 && e->a->number < 0x1p64) {
-      double value = e->a->number;
+    if (e->a->kind == CX_FLOAT && e->a->payload.number >= -0x1p63 &&
+        e->a->payload.number < 0x1p64) {
+      double value = e->a->payload.number;
       uint64_t bits = value < 0 ? (uint64_t)(int64_t)value : (uint64_t)value;
       return const_integer_bits(bits, e->type);
     }
@@ -1605,7 +1606,7 @@ static CExpr *primary_expression(C99 *c) {
   if (k == C_TOK_FLOAT) {
     const CTok *t = *c->at++;
     CExpr *e = new_expr(c, CX_FLOAT);
-    e->number = t->value.number;
+    e->payload.number = t->value.number;
     e->type = c99_int_type(t->literal_kind);
     return e;
   }
@@ -1932,8 +1933,9 @@ static CExpr *postfix(C99 *c, CExpr *e) {
             c99_error(c, call->line, call->file, "resources use a default import");
           }
           Node request = {.kind = N_IMPORT, .source = &c->module->source};
-          call->resource_path = frontend_asset_path(c->frontend, &request, name);
-          if (!binary_resource_mime(call->resource_path)) {
+          call->payload.resource_path =
+              frontend_asset_path(c->frontend, &request, name);
+          if (!binary_resource_mime(call->payload.resource_path)) {
             c99_error(c, call->line, call->file, "expected a binary resource: %s",
                       name);
           }
