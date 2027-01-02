@@ -220,7 +220,8 @@ static void alignment_attribute(C99 *c, const CTok *token) {
     c99_error(c, token->line, token->file, "an alignment must be a power of two");
   }
   if (!c->linux_c && align > INT32_MAX) {
-    c99_error(c, token->line, token->file, "alignment exceeds the portable address range");
+    c99_error(c, token->line, token->file,
+              "alignment exceeds the portable address range");
   }
   if (align > a->align) {
     a->align = align;
@@ -911,7 +912,6 @@ static CType *declaration_specifiers(C99 *c, int *thread_local_object) {
     }
     if (thread_local_object && k == C_TOK_NAME &&
         !strcmp(c->at[0]->text, "_Thread_local")) {
-      /* A single-threaded image has one instance of each file-scope object. */
       *thread_local_object = 1;
       c->at++;
       continue;
@@ -3386,6 +3386,7 @@ static void external_declaration(C99 *c) {
       *type = *base;
     }
     CVar *var = file_declare(c, scope, name, type, storage, line, file);
+    var->attributes.thread_local_object |= thread_local_object;
     if (c->linux_c) {
       int plain = !attributes.is_inline || specified_extern;
       join_attributes(&var->attributes, &attributes);

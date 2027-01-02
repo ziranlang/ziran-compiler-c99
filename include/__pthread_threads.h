@@ -1,6 +1,40 @@
 #ifndef ZIRAN_C99_PTHREAD_THREADS_H
 #define ZIRAN_C99_PTHREAD_THREADS_H
 
+#include <stdlib.h>
+#include <string.h>
+
+/* File-scope thread objects use their initialized static bytes as a template.
+ * Keep the instance alive through pthread key destruction, then discard it
+ * before the scheduler can reuse this slot. */
+struct __c_tls_object {
+  struct __c_tls_object *next;
+  const void *initial;
+  void *value;
+};
+struct __c_tls_object *__c_thread_objects[ZTASK_SLOTS];
+
+static inline void *__c_thread_object(const void *initial, unsigned size,
+                                      unsigned align) {
+  struct __c_tls_object **head = &__c_thread_objects[__ztask_current];
+  for (struct __c_tls_object *p = *head; p; p = p->next) {
+    if (p->initial == initial) {
+      return p->value;
+    }
+  }
+  struct __c_tls_object *p = __c_malloc(sizeof *p + (size_t)size + align - 1);
+  if (!p) {
+    abort();
+  }
+  unsigned char *start = (unsigned char *)(p + 1);
+  p->value = start + (-(uintptr_t)start & (align - 1));
+  memcpy(p->value, initial, size);
+  p->initial = initial;
+  p->next = *head;
+  *head = p;
+  return p->value;
+}
+
 static inline void __c_thread_cleanup(void) {
   for (int n = 0; n < PTHREAD_DESTRUCTOR_ITERATIONS; ++n) {
     int called = 0;
@@ -21,6 +55,11 @@ static inline void __c_thread_cleanup(void) {
     __c_thread_keys[i].value[__ztask_current] = NULL;
   }
   __c_cleanup_top = NULL;
+  while (__c_thread_objects[__ztask_current]) {
+    struct __c_tls_object *p = __c_thread_objects[__ztask_current];
+    __c_thread_objects[__ztask_current] = p->next;
+    __c_free(p);
+  }
 }
 
 static inline struct ztask_slot *__c_thread_find(pthread_t id) {

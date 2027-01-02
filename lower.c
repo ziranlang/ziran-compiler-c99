@@ -3140,7 +3140,7 @@ static uint32_t linear_function(Emit *e, CVar *var) {
 static int linear_promotable(CVar *var) {
   CType *t = var->type;
   return var->storage == 1 && !var->address_taken &&
-         !(t->qualifiers & C_QUAL_VOLATILE) &&
+         !var->attributes.thread_local_object && !(t->qualifiers & C_QUAL_VOLATILE) &&
          (!var->definition || var->definition == var) &&
          (c99_is_arithmetic(t) || t->kind == C_POINTER || t->kind == C_ENUM ||
           t->kind == C_VALUE) &&
@@ -3152,6 +3152,8 @@ static uint32_t linear_slot(CVar *var) {
   return def->storage == 1 ? def->pointer_slot : 0;
 }
 
+static CFn *local_function(C99 *c, const char *name);
+
 static uint32_t linear_variable(Emit *e, CVar *var) {
   if (var->storage == 0) {
     if (var->slot >= 0) {
@@ -3160,7 +3162,16 @@ static uint32_t linear_variable(Emit *e, CVar *var) {
     return var->reg;
   }
   if (var->storage == 1 || var->storage == 2) {
-    return linear_static(e, var);
+    uint32_t at = linear_static(e, var);
+    if (var->attributes.thread_local_object) {
+      CFn *tls = local_function(e->m->c, "__c_thread_object");
+      if (tls && tls->reached) {
+        uint32_t size = linear_word_const(e, c99_sizeof(e->m->c, var->type));
+        uint32_t align = linear_word_const(e, c99_align(var->type));
+        return TEMP(e, DIRECT, tls->typed_index, at, size, align);
+      }
+    }
+    return at;
   }
   c99_error(e->m->c, var->line, var->file, "'%s' has no storage", var->name);
 }
@@ -6561,6 +6572,9 @@ static void reach_expr(Reach *r, CExpr *e) {
   if (r->caller && e->kind == CX_CALL &&
       (e->a->kind != CX_NAME || ((CVar *)e->a->cast)->type->kind != C_FUNCTION)) {
     may_jump(r, r->caller);
+  }
+  if (e->kind == CX_NAME && ((CVar *)e->cast)->attributes.thread_local_object) {
+    reach_function(r, local_function(r->c, "__c_thread_object"));
   }
   if (r->scanning && e->kind == CX_NAME) {
     CVar *var = (CVar *)e->cast;
