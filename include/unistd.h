@@ -186,5 +186,50 @@ static inline void swab(const void *src, void *dst, ssize_t n) {
   }
 }
 
+static inline int setuid(uid_t id) {
+  return __c_info_status(
+      __c_child_call(zxv_record("child", zxv_string("setuid"), "id", zxv_number(id))));
+}
+
+static inline int setgid(gid_t id) {
+  return __c_info_status(
+      __c_child_call(zxv_record("child", zxv_string("setgid"), "id", zxv_number(id))));
+}
+
+static inline int chroot(const char *path) {
+  if (!path) {
+    return __c_path_error(EFAULT);
+  }
+  return __c_info_status(__c_child_call(zxv_record(
+      "child", zxv_string("chroot"), "path", zxv_bytes_from(path, strlen(path)))));
+}
+
+static inline zx_value __c_exec_words(char *const words[]) {
+  zx_value list = zxv_array();
+  for (size_t i = 0; words && words[i]; ++i) {
+    zxv_append(list, zxv_bytes_from(words[i], strlen(words[i])));
+  }
+  return list;
+}
+
+static inline int execvp(const char *file, char *const argv[]) {
+  if (!file || !argv) {
+    return __c_path_error(EFAULT);
+  }
+  /* Only unchanged standard channels have identical host descriptors. */
+  __c_fd_init();
+  for (int fd = 0; fd < __C_FD_LIMIT; ++fd) {
+    struct __c_description *d = __c_slots[fd].description;
+    int inherit = d && !(__c_slots[fd].flags & FD_CLOEXEC);
+    if (fd < 3 ? !inherit || d->channel != fd + 1 : inherit) {
+      return __c_path_error(ENOTSUP);
+    }
+  }
+  zx_value request = zxv_record("child", zxv_string("execvp"), "path",
+                                zxv_bytes_from(file, strlen(file)), "args",
+                                __c_exec_words(argv), "env", __c_exec_words(environ));
+  return __c_info_status(__c_child_call(request));
+}
+
 #include <__login.h>
 #endif

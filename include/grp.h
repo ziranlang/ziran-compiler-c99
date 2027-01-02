@@ -2,6 +2,22 @@
 #define ZIRAN_C99_GRP_H
 #include <__accounts.h>
 
+#include <__host_info.h>
+
+static inline int setgroups(size_t count, const gid_t *groups) {
+  if (count > 65536 || (count && !groups)) {
+    errno = count > 65536 ? EINVAL : EFAULT;
+    return -1;
+  }
+  zx_value ids = zxv_array();
+  for (size_t i = 0; i < count; ++i) {
+    zxv_append(ids, zxv_number(groups[i]));
+  }
+  return __c_info_status(
+      zxv_call1(zxv_value_service("process"),
+                zxv_record("child", zxv_string("setgroups"), "groups", ids)));
+}
+
 struct group {
   char *gr_name, *gr_passwd;
   gid_t gr_gid;
