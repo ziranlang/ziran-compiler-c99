@@ -1,6 +1,7 @@
 #ifndef ZIRAN_C99_SYS_SYSCALL_H
 #define ZIRAN_C99_SYS_SYSCALL_H
 #include <sys/stat.h>
+#include <sys/random.h>
 #include <__getdents64.h>
 #include <stdarg.h>
 #include <__id_types.h>
@@ -8,6 +9,7 @@
 /* The number identifies the Linux operation in the guest ABI. No syscall
  * number or arbitrary argument vector crosses the service boundary. */
 #define SYS_getdents64 217
+#define SYS_getrandom 318
 #define SYS_statx 332
 #define SYS_pidfd_open 434
 
@@ -20,6 +22,15 @@ static inline long syscall(long number, ...) {
     size_t count = va_arg(args, size_t);
     va_end(args);
     return __c_getdents64(fd, buffer, (unsigned)count);
+  }
+  if (number == SYS_getrandom) {
+    va_list args;
+    va_start(args, number);
+    void *buffer = va_arg(args, void *);
+    size_t count = va_arg(args, size_t);
+    unsigned flags = va_arg(args, unsigned);
+    va_end(args);
+    return getrandom(buffer, count, flags);
   }
   if (number == SYS_statx) {
     va_list args;
