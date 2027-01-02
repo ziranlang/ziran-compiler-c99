@@ -438,6 +438,8 @@ static inline double erfc(double x) {
   return x < 0 ? 2 - tail : tail;
 }
 
+#include "../../../../../modules/math/ziran_log_gamma.h"
+
 /* Shift to the asymptotic range before applying the Bernoulli corrections
  * to Stirling's series. Reflection supplies the negative half-line. */
 static inline double __c_log_gamma(double x) {
@@ -456,8 +458,8 @@ static inline double __c_log_gamma(double x) {
     double distance = fabs(x - round(x));
     return log(M_PI) - log(sin(M_PI * distance)) - __c_log_gamma(1 - x);
   }
-  if (x == 1 || x == 2) {
-    return 0;
+  if (x <= 2.5) {
+    return ziran_log_gamma_small(x);
   }
   double scale = 0;
   while (x < 12) {
