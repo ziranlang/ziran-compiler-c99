@@ -83,6 +83,10 @@ def wide_locale_output(package, output):
     return native_output(package, output, "tests/wide_locale.c")
 
 
+def time_r_output(package, output):
+    return native_output(package, output, "tests/time_r.c")
+
+
 def errno_output(package, output):
     return native_output(package, output, "tests/errno_values.c")
 
@@ -154,6 +158,7 @@ FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-main-args", "tests/main_args.c", main_args_output),
             ("c99-line-input", "tests/line_input.c", line_input_output),
             ("c99-wide-locale", "tests/wide_locale.c", wide_locale_output),
+            ("c99-time-r", "tests/time_r.c", time_r_output),
             ("c99-errno", "tests/errno_values.c", errno_output),
             ("c99-sys-types", "tests/sys_types.c", sys_types_output),
             ("c99-process-path", "tests/process_path.c", process_path_output),
