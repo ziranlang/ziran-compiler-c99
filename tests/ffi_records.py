@@ -50,16 +50,28 @@ def main():
                          ('unsigned count', 'unsigned long count'),
                          ('const char *bytes', 'const int *bytes'),
                          ('const char *bytes', 'char *bytes'),
-                         ('const char *p', 'const int *p'),
                          ('unsigned (*send)', 'float (*send)'),
                          ('unsigned start, stop', 'unsigned start, stop, extra')]:
             check(CALLER, PROVIDER.replace(old, new))
-        for kind, alias in [('unsigned', 'r_ffi_u8'), ('signed', 'r_ffi_i8')]:
-            decl = (f'typedef {kind} char {alias}; int scan(const {alias} *); '
+        for kind, alias in [('unsigned char', 'r_ffi_u8'), ('signed char', 'r_ffi_i8'),
+                            ('char', 'r_ffi_char'), ('void', 'r_ffi_void')]:
+            decl = (f'typedef {kind} {alias}; int scan(const {alias} *); '
                     'int main(void){return scan(0);}')
             check(decl, 'int scan(const char *p){return p != 0;}', True)
-            check(decl, 'int scan(char *p){return p != 0;}')
-            check(decl, 'int scan(const char **p){return p != 0;}')
+            check(decl, 'int scan(char *p){return p != 0;}', True)
+            check(decl, 'int scan(const char **p){return p != 0;}', True)
+            check(decl, 'struct S {int n;}; int scan(struct S *p){return p != 0;}', True)
+            check(decl, 'int scan(int (*p)(void)){return 0;}')
+            check(decl, 'int scan(long p){return 0;}')
+            check(decl, 'int scan(int *p, int extra){return 0;}')
+            check(decl, 'struct S {int n;}; int scan(struct S p){return 0;}')
+            check(decl, 'long scan(int *p){return 0;}')
+            check(decl.replace(' *);', ' *, unsigned);').replace('scan(0)', 'scan(0, 1)'),
+                  'int scan(int *p, unsigned long n){return 0;}')
+            result = (f'typedef {kind} {alias}; {alias} *scan(void); '
+                      'int main(void){return scan() != 0;}')
+            check(result, 'int *scan(void){return 0;}', True)
+            check(result, 'long scan(void){return 0;}')
         # Shared arrays need the same stride, and mutation must preserve high bits.
         shared = """
 #include <stddef.h>

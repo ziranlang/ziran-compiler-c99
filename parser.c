@@ -3376,7 +3376,9 @@ static void external_declaration(C99 *c) {
       }
       int size_alias = !c->linux_c && type->kind == C_UINT && !strcmp(name, "size_t");
       int ffi_byte = (type->kind == C_UCHAR && !strcmp(name, "r_ffi_u8")) ||
-                     (type->kind == C_SCHAR && !strcmp(name, "r_ffi_i8"));
+                     (type->kind == C_SCHAR && !strcmp(name, "r_ffi_i8")) ||
+                     (type->kind == C_CHAR && !strcmp(name, "r_ffi_char")) ||
+                     (type->kind == C_VOID && !strcmp(name, "r_ffi_void"));
       if (size_alias || ffi_byte) {
         CType *alias = node_memory(c, sizeof *alias);
         *alias = *type;

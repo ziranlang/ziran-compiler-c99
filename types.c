@@ -437,8 +437,14 @@ static int ffi_record(CType *type) {
          !tag[6 + strspn(tag + 6, "0123456789")];
 }
 
-/* Rust's i8/u8 pointers may refer to plain C char buffers. Keep qualifiers,
- * pointer depth, callbacks and all other pointee types distinct. */
+/* Only direct slots in the linked function can erase an object type. Nested
+ * callback signatures and record fields retain their char-buffer checks. */
+static int ffi_object_slot(CType *a, CType *b) {
+  return a->kind == C_POINTER && b->kind == C_POINTER &&
+         (a->base->ffi_byte || b->base->ffi_byte) && a->base->kind != C_FUNCTION &&
+         b->base->kind != C_FUNCTION;
+}
+
 static int ffi_bytes(CType *a, CType *b, int field) {
   if (a->kind != C_POINTER || b->kind != C_POINTER ||
       (!field && !a->base->ffi_byte && !b->base->ffi_byte) ||
@@ -503,7 +509,9 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
      * memory blocks use 32-bit size_t. Only bridge actual size_t slots. */
     int erased = 0;
     int size_bridge = a->base->kind == C_ULONG && b->base->size_alias;
-    if (!size_bridge && (same_unit || !ffi_bytes(a->base, b->base, 0)) &&
+    int direct = a == seen->link_declaration;
+    if (!size_bridge && !(direct && ffi_object_slot(a->base, b->base)) &&
+        (same_unit || !ffi_bytes(a->base, b->base, 0)) &&
         !compatible_type(a->base, b->base, seen, same_unit, 0)) {
       return 0;
     }
@@ -511,9 +519,12 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
       CType *decl = a->params[i], *def = b->params[i];
       /* Foreign C ABI declarations can erase object pointer parameters to
        * void *. Keep callbacks, nested types and typed declarations strict. */
-      if (a == seen->link_declaration && decl->kind == C_POINTER &&
-          decl->base->kind == C_VOID && def->kind == C_POINTER &&
-          def->base->kind != C_FUNCTION && def->base->kind != C_VOID) {
+      if (direct && ffi_object_slot(decl, def)) {
+        continue;
+      }
+      if (direct && decl->kind == C_POINTER && decl->base->kind == C_VOID &&
+          def->kind == C_POINTER && def->base->kind != C_FUNCTION &&
+          def->base->kind != C_VOID) {
         erased = 1;
         continue;
       }

@@ -16,8 +16,9 @@ not request arguments. Use `./ziran run program.zx -- arg1 arg2` in the SDK.
 When linking generated Rust declarations to separate C providers, the frontend
 reserves `struct r_ffi_<digits>` for `repr(C)` structs. The linker checks their
 size, alignment, member offsets and types in order, allowing different field
-names. Generated `r_ffi_u8` and `r_ffi_i8` pointer parameters can match plain
-`char` buffers with the same pointee qualifiers.
+names. Direct pointer parameters and results marked with `r_ffi_u8`,
+`r_ffi_i8`, `r_ffi_char` or `r_ffi_void` can match any C object pointer.
+This does not erase callback signatures or change record layout checks.
 
 For shared Rust `usize` and C `size_t` fields, pass `-DZIRAN_C_SIZE_T_64` to
 the whole build. This selects 64-bit `size_t`, `sizeof` and `SIZE_MAX` in all
