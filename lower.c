@@ -2706,6 +2706,45 @@ static uint32_t linear_memory(Emit *e, unsigned op, uint32_t a, uint32_t b,
   return TEMP(e, TYPED_MEMORY, op, a, b, c);
 }
 
+/* One high byte makes an entire ZX text record wide. Pair binary bytes in
+ * little-endian order and use the existing unit store to recover both halves.
+ * Keep short and ASCII initializers on the cheaper single-operation path. */
+static void linear_data(Emit *e, uint32_t at, const char *text, size_t length,
+                        size_t padding) {
+  const unsigned char *bytes = (const unsigned char *)text;
+  size_t size = length + padding;
+  if (size >= 256 && size <= UINT32_MAX) {
+    size_t i = 0;
+    while (i < length && bytes[i] < 128) {
+      ++i;
+    }
+    if (i < length) {
+      size_t count = size / 2;
+      uint16_t *units = resize_array(NULL, count, sizeof *units);
+      for (size_t j = 0; j < count; ++j) {
+        unsigned lo = 2 * j < length ? bytes[2 * j] : 0;
+        unsigned hi = 2 * j + 1 < length ? bytes[2 * j + 1] : 0;
+        units[j] = (uint16_t)(lo | hi << 8);
+      }
+      uint32_t index = frontend_units(e->frontend, units, count);
+      free(units);
+      uint32_t data = TEMP(e, STRING, index);
+      uint32_t capacity = linear_word_const(e, (uint32_t)count);
+      /* Page providers check byte spans, while UNIT_DATA counts pairs. */
+      uint32_t address = linear_access(e, at, 1, NULL, 2 * count);
+      TEMP(e, TYPED_MEMORY, ZX_MEMORY_UNIT_DATA, address, data, capacity);
+      if (size & 1) {
+        uint32_t tail = linear_offset(e, at, size - 1);
+        uint32_t last = byte_string(e, padding ? "" : text + size - 1, 1, 0);
+        linear_memory(e, ZX_MEMORY_DATA, tail, last, tail);
+      }
+      return;
+    }
+  }
+  uint32_t data = byte_string(e, text, length, padding);
+  linear_memory(e, ZX_MEMORY_DATA, at, data, at);
+}
+
 static uint32_t linear_zero(Emit *e, CType *t) {
   if (linear_dynamic(t)) {
     return number(e, 0.0);
@@ -4596,8 +4635,7 @@ static void relocate_strings(Emit *e, uint32_t at, CType *row, CExpr *items,
       field = field ? field->next : NULL;
     } while (field);
   }
-  uint32_t data = byte_string(e, (const char *)bytes, size, 0);
-  linear_memory(e, ZX_MEMORY_DATA, at, data, at);
+  linear_data(e, at, (const char *)bytes, size, 0);
   uint32_t cursor = fresh(e), end = linear_offset(e, at, size);
   move(e, cursor, at);
   uint32_t top = here(e);
@@ -4650,8 +4688,7 @@ static int linear_table(Emit *e, uint32_t at, CType *type, CExpr *init) {
   int packed = bytes && table_bytes(e->m->c, type, init, bytes, size, &padding) &&
                padding <= count * 32 + size / 16;
   if (packed) {
-    uint32_t data = byte_string(e, (const char *)bytes, size, 0);
-    linear_memory(e, ZX_MEMORY_DATA, at, data, at);
+    linear_data(e, at, (const char *)bytes, size, 0);
   } else if (bytes && count * columns >= TABLE_CELLS &&
              string_rows(e, type->base, init->args, size / count, bytes)) {
     relocate_strings(e, at, type->base, init->args, size / count, size, bytes);
@@ -4673,9 +4710,8 @@ static void linear_init(Emit *e, uint32_t base, CType *type, CExpr *init) {
       c99_error(e->m->c, string->line, string->file,
                 "string initializer exceeds the array");
     }
-    uint32_t data =
-        byte_string(e, string->text, string->length, string->length < bytes ? unit : 0);
-    linear_memory(e, ZX_MEMORY_DATA, base, data, base);
+    linear_data(e, base, string->text, string->length,
+                string->length < bytes ? unit : 0);
     return;
   }
   if (!linear_aggregate(type)) {
@@ -5289,9 +5325,8 @@ static CStatic *emit_literal_run(Emit *e, CStatic *start) {
   }
   uint32_t first = here(e);
   uint32_t at = linear_offset(e, e->static_reg, start->offset);
-  uint32_t data;
   if (start == last) {
-    data = byte_string(e, start->text, start->length, start->unit);
+    linear_data(e, at, start->text, start->length, start->unit);
   } else {
     char *bytes = calloc(size, 1);
     if (!bytes) {
@@ -5300,10 +5335,9 @@ static CStatic *emit_literal_run(Emit *e, CStatic *start) {
     for (CStatic *s = start; s != last->next; s = s->next) {
       memcpy(bytes + (s->offset - start->offset), s->text, s->length);
     }
-    data = byte_string(e, bytes, size, 0);
+    linear_data(e, at, bytes, size, 0);
     free(bytes);
   }
-  linear_memory(e, ZX_MEMORY_DATA, at, data, at);
   clear_above(e, e->reserved);
   for (CStatic *s = start; s != last->next; s = s->next) {
     s->first = first;
