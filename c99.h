@@ -211,9 +211,10 @@ typedef struct {
 } CQuoted;
 
 typedef struct {
-  int kind;
-  short literal_kind;
+  uint16_t kind;
+  uint8_t literal_kind;
   unsigned char blank; /* Whether a blank or a comment comes before it. */
+  uint32_t column;     /* Byte offset for GPU lexer comparisons only. */
   const char *text;
   size_t length;
 
@@ -225,7 +226,6 @@ typedef struct {
   } value;
 
   size_t line;
-  size_t column; /* byte offset in the source line: NO_MARK separates */
   const char *file;
   struct CHide *hideset;
 } CTok;

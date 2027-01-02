@@ -3,6 +3,14 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Macro adjacency follows the raw spelling, including universal characters. */
+#define \u03B1(x) ((x) + 1)
+// clang-format off
+#define PARENTHESIZED/**/(4)
+// clang-format on
+#if \u03B1(PARENTHESIZED) != 5
+#error incorrect macro adjacency
+#endif
 #define COUNT 5
 #define SQUARE(x) ((x) * (x))
 #if COUNT > 3
@@ -37,9 +45,12 @@ static const char *kind(int n) {
 
 /* A scalar initializer may have braces around it. */
 static int braced_scalar = {3};
+
 static long long add_braced(void) {
   long long wide = {4};
-  double real = {2.0,};
+  double real = {
+      2.0,
+  };
   return braced_scalar + wide + (long long)real;
 }
 

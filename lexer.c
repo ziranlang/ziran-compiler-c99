@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(C_KW_VALUE <= UINT16_MAX && C_VECTOR <= UINT8_MAX,
+               "C token kinds must fit their storage");
+
 static const struct {
   char name[12];
   int kind;
@@ -517,7 +520,7 @@ static size_t read_tokens(C99 *c, const char *path, const char *text, size_t len
     t->value.integer = 0;
     t->hideset = NULL;
     t->line = c->line;
-    t->column = i;
+    t->column = (uint32_t)i;
     t->blank = c99_blank_before(text, i);
     t->file = path;
     int wide =
@@ -660,6 +663,7 @@ static size_t read_tokens(C99 *c, const char *path, const char *text, size_t len
       continue;
     }
     if (ch == '"' || ch == '\'') {
+      size_t spelling = i - wide;
       int quote = ch, escaped = 0;
       size_t start = i;
       i++;
@@ -714,8 +718,8 @@ static size_t read_tokens(C99 *c, const char *path, const char *text, size_t len
       t->text = bytes;
       t->length = bytes_length;
       t->literal_kind = wide ? C_INT : C_CHAR;
-      quoted->spelling = text + t->column;
-      quoted->length = i - t->column;
+      quoted->spelling = text + spelling;
+      quoted->length = i - spelling;
       t->value.quoted = quoted;
       continue;
     }

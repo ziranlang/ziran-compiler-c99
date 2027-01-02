@@ -294,8 +294,8 @@ static void define_macro(C99 *c, CPreproc *p, size_t *at, size_t end) {
   m->hash = macro_hash(m->name);
   i++;
   if (i < end && tokens[i].kind == '(' && tokens[i].line == tokens[*at].line &&
-      tokens[i].column == tokens[*at].column + strlen(tokens[*at].text)) {
-    /* Function-like only when '(' immediately follows the name. */
+      !tokens[i].blank) {
+    /* Escaped identifiers can have a shorter decoded name than their spelling. */
     m->is_function = 1;
     i++;
     size_t close = i;
