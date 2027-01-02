@@ -398,49 +398,14 @@ static inline double remainder(double x, double y) {
   return remquo(x, y, &q);
 }
 
-/* Evaluate the lower incomplete gamma by its series near zero. For the
- * upper tail use the continued fraction so erfc does not lose small values
- * to subtraction. Both functions use shape 1/2. */
-static inline double __erf_positive(double x, int complement) {
-  if (isnan(x)) {
-    return x;
-  }
-  if (x >= 28) {
-    return complement ? 0 : 1;
-  }
-  double t = x * x, factor = x * exp(-t) / sqrt(M_PI);
-  if (t < 1.5) {
-    double term = 2, sum = term;
-    for (int i = 1; i < 128; i++) {
-      term *= t / (i + 0.5);
-      sum += term;
-      if (term <= DBL_EPSILON * sum) {
-        break;
-      }
-    }
-    return complement ? 1 - factor * sum : factor * sum;
-  }
-  double b = t + 0.5, c = 1 / DBL_MIN, d = 1 / b, h = d;
-  for (int i = 1; i <= 256; i++) {
-    double a = -i * (i - 0.5);
-    b += 2;
-    d = 1 / (b + a * d);
-    c = b + a / c;
-    h *= d * c;
-    if (fabs(d * c - 1) <= DBL_EPSILON) {
-      break;
-    }
-  }
-  return complement ? factor * h : 1 - factor * h;
-}
+#include "../../../../../modules/math/ziran_erf.h"
 
 static inline double erf(double x) {
-  return copysign(__erf_positive(fabs(x), 0), x);
+  return ziran_erf_value(x, 0);
 }
 
 static inline double erfc(double x) {
-  double tail = __erf_positive(fabs(x), 1);
-  return x < 0 ? 2 - tail : tail;
+  return ziran_erf_value(x, 1);
 }
 
 #include "../../../../../modules/math/ziran_log_gamma.h"
@@ -513,6 +478,10 @@ static inline double tgamma(double x) {
       product *= --x;
     }
     return product;
+  }
+  /* Apply the recurrence outside exp to avoid losing low bits in -log(x). */
+  if (x > 0 && x < 0.5) {
+    return exp(ziran_log_gamma_small(1 + x)) / x;
   }
   double value = exp(__c_log_gamma(x));
   return x < 0 && fmod(floor(-x), 2) == 0 ? -value : value;
