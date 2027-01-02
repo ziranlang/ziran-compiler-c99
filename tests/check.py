@@ -24,6 +24,10 @@ def pthread_workers_output(package, output):
     return native_output(package, output, "tests/pthread_workers.c")
 
 
+def pthread_futex_output(package, output):
+    return native_output(package, output, "tests/pthread_futex.c")
+
+
 def pthread_stack_output(package, output):
     return "pthread stack ok\n"
 
@@ -139,6 +143,7 @@ def sha256_blocks_output(package, output):
 
 FIXTURES = (("c99-frontend", "tests/main.c", native_output),
             ("c99-pthread-workers", "tests/pthread_workers.c", pthread_workers_output),
+            ("c99-pthread-futex", "tests/pthread_futex.c", pthread_futex_output),
             ("c99-pthread-stack", "tests/pthread_stack.c", pthread_stack_output),
             ("c99-pthread-child", "tests/pthread_child.c", pthread_child_output),
             ("c99-main-args", "tests/main_args.c", main_args_output),

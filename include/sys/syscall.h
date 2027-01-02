@@ -8,12 +8,33 @@
 
 /* The number identifies the Linux operation in the guest ABI. No syscall
  * number or arbitrary argument vector crosses the service boundary. */
+#include <__futex.h>
+#define SYS_futex 202
 #define SYS_getdents64 217
 #define SYS_getrandom 318
 #define SYS_statx 332
 #define SYS_pidfd_open 434
 
 static inline long syscall(long number, ...) {
+  if (number == SYS_futex) {
+    va_list args;
+    va_start(args, number);
+    unsigned *word = va_arg(args, void *);
+    int op = va_arg(args, int);
+    unsigned value = va_arg(args, unsigned);
+    int cmd = op & ~(128 | 256);
+    const struct timespec *time = NULL;
+    unsigned mask = ~0u;
+    if (cmd == 0 || cmd == 9 || cmd == 10) {
+      time = va_arg(args, void *);
+    }
+    if (cmd == 9 || cmd == 10) {
+      (void)va_arg(args, void *);
+      mask = va_arg(args, unsigned);
+    }
+    va_end(args);
+    return __c_futex(word, op, value, time, mask);
+  }
   if (number == SYS_getdents64) {
     va_list args;
     va_start(args, number);
