@@ -1,6 +1,7 @@
 #ifndef ZIRAN_C99_SYS_SYSCALL_H
 #define ZIRAN_C99_SYS_SYSCALL_H
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <sys/random.h>
 #include <__getdents64.h>
 #include <stdarg.h>
@@ -14,6 +15,7 @@
 #define SYS_getrandom 318
 #define SYS_statx 332
 #define SYS_pidfd_open 434
+#define SYS_faccessat2 439
 
 static inline long syscall(long number, ...) {
   if (number == SYS_futex) {
@@ -52,6 +54,16 @@ static inline long syscall(long number, ...) {
     unsigned flags = va_arg(args, unsigned);
     va_end(args);
     return getrandom(buffer, count, flags);
+  }
+  if (number == SYS_faccessat2) {
+    va_list args;
+    va_start(args, number);
+    int fd = va_arg(args, int);
+    const char *path = va_arg(args, const char *);
+    int mode = va_arg(args, int);
+    int flags = va_arg(args, int);
+    va_end(args);
+    return faccessat(fd, path, mode, flags);
   }
   if (number == SYS_statx) {
     va_list args;

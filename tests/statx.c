@@ -47,6 +47,9 @@ int main(void) {
   CHECK(memory >= 0 && !fstat(memory, &st) && st.st_uid == uid && st.st_gid == gid);
   CHECK(!close(memory));
   CHECK(mkdir("tree", 0700) == 0);
+  CHECK(!syscall(SYS_faccessat2, AT_FDCWD, "tree", W_OK, AT_EACCESS));
+  CHECK(syscall(SYS_faccessat2, AT_FDCWD, "tree/missing", F_OK, 0) == -1 &&
+        errno == ENOENT);
   int dir = open("tree", O_PATH | O_DIRECTORY);
   CHECK(dir >= 0);
   int fd = openat(dir, "leaf", O_CREAT | O_EXCL | O_WRONLY, 0600);
