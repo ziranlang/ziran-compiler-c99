@@ -1,6 +1,7 @@
 #ifndef ZIRAN_C99_HOSTFILE_H
 #define ZIRAN_C99_HOSTFILE_H
 #include <stdio.h>
+#include <string.h>
 #define _PATH_HOSTS "/system/etc/hosts"
 
 /* Keep enumeration within the image. The host operating system's name
@@ -44,11 +45,11 @@ static inline struct hostent *__c_host_read(struct __c_hosts *h, int *error) {
       *hash = 0;
     }
     char *save = NULL;
-    char *address = strtok_r(h->line, " \t\r\n", &save);
+    char *address = str_split(h->line, " \t\r\n", &save);
     if (!address) {
       continue;
     }
-    char *name = strtok_r(NULL, " \t\r\n", &save);
+    char *name = str_split(NULL, " \t\r\n", &save);
     if (!name) {
       continue;
     }
@@ -58,7 +59,7 @@ static inline struct hostent *__c_host_read(struct __c_hosts *h, int *error) {
     }
     int count = 0;
     while (count < 34) {
-      char *alias = strtok_r(NULL, " \t\r\n", &save);
+      char *alias = str_split(NULL, " \t\r\n", &save);
       if (!alias) {
         break;
       }
