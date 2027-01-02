@@ -144,7 +144,12 @@ static inline double log2(double x) {
   return __c_math_result(x, 0, __c_math_log2(x));
 }
 
+#include "../../../../../modules/math/ziran_decimal_log.h"
+
 static inline double log10(double x) {
+  if (x > 0 && isfinite(x)) {
+    return ziran_decimal_log(x);
+  }
   return __c_math_result(x, 0, __c_math_log10(x));
 }
 
