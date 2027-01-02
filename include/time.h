@@ -2,8 +2,11 @@
 #define ZIRAN_TIME_H
 #include <ziran_value.h>
 #include <math.h>
+#include <errno.h>
 #include <stdio.h>
-#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE)
+#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE) ||      \
+    defined(_DEFAULT_SOURCE)
+#define __ZIRAN_POSIX_TIME 1
 #include <__clock_wait.h>
 #include <__clock_timer.h>
 #endif
@@ -56,6 +59,7 @@ static inline struct tm *__c_gmtime(const time_t *timer, struct tm *result) {
   long days = (long)floor(*timer / 86400.0);
   long year = 1970 + (long)floor(days / 365.2425);
   if (year < INT_MIN + 1900L || year > INT_MAX + 1900L) {
+    errno = EOVERFLOW;
     return NULL;
   }
   while (__year_start(year) > days) {
@@ -100,7 +104,7 @@ static inline time_t __c_wall_seconds(const struct tm *t) {
   return days * 86400L + t->tm_hour * 3600L + t->tm_min * 60L + t->tm_sec;
 }
 
-#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE)
+#ifdef __ZIRAN_POSIX_TIME
 #include <__timezone.h>
 #endif
 
@@ -110,7 +114,7 @@ static inline int __local_offset(time_t seconds) {
 }
 
 static inline struct tm *__c_localtime(const time_t *timer, struct tm *out) {
-#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE)
+#ifdef __ZIRAN_POSIX_TIME
   __c_zone_refresh();
   if (__c_tz_error) {
     errno = __c_tz_error;
@@ -138,7 +142,7 @@ static inline struct tm *localtime(const time_t *timer) {
 }
 
 static inline time_t mktime(struct tm *t) {
-#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE)
+#ifdef __ZIRAN_POSIX_TIME
   __c_zone_refresh();
   if (__c_tz_error) {
     errno = __c_tz_error;
@@ -261,7 +265,7 @@ static inline int __time_field(char *buf, int spec, const struct tm *t) {
   return -1;
 }
 
-#if defined(_GNU_SOURCE) || defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE)
+#ifdef __ZIRAN_POSIX_TIME
 #include <__strptime.h>
 #endif
 
@@ -316,6 +320,11 @@ static inline size_t wcsftime_l(wchar_t *dst, size_t size, const wchar_t *fmt,
   return wcsftime(dst, size, fmt, t);
 }
 
+#endif
+
+#ifdef __ZIRAN_POSIX_TIME
+#undef __ZIRAN_POSIX_TIME
+
 static inline struct tm *gmtime_r(const time_t *timer, struct tm *out) {
   return __c_gmtime(timer, out);
 }
@@ -333,6 +342,9 @@ static inline char *ctime_r(const time_t *timer, char *buf) {
   return localtime_r(timer, &value) ? asctime_r(&value, buf) : NULL;
 }
 
+#endif
+
+#if defined(_GNU_SOURCE) || defined(_DEFAULT_SOURCE)
 static inline time_t timegm(struct tm *t) {
   time_t utc = __c_wall_seconds(t);
   return gmtime_r(&utc, t) ? utc : -1;
