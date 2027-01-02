@@ -201,7 +201,13 @@ void c99_complete_record(C99 *c, CRecord *record) {
     if (packed && m->bit_field) {
       c99_error(c, m->line, c->file, "a packed bit-field is not supported");
     }
+    if (m->align && m->bit_field) {
+      c99_error(c, m->line, c->file, "an aligned bit-field is not supported");
+    }
     size_t member_align = packed ? 1 : c99_align(m->type);
+    if (m->align > member_align) {
+      member_align = m->align;
+    }
     int flexible = m->type->kind == C_ARRAY && !m->type->count;
     if (flexible && (record->is_union || m->next || m == record->members)) {
       c99_error(c, c->line, c->file,
@@ -250,6 +256,9 @@ void c99_complete_record(C99 *c, CRecord *record) {
       m->offset = offset;
       offset += member_size;
     }
+  }
+  if (record->least_align > align) {
+    align = record->least_align;
   }
   record->size = (offset + align - 1) / align * align;
   record->align = align;

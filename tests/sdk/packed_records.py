@@ -19,6 +19,8 @@ struct Fields { char head; unsigned int item __attribute__((packed)), next; };
 struct __attribute__((packed)) Outer { char start; struct Natural inner; Packet end; };
 union __attribute__((packed)) Either { unsigned int word; unsigned char raw[5]; };
 struct __attribute__((packed)) Flex { unsigned char tag; unsigned int tail[]; };
+union __attribute__((aligned(16))) Block { char bytes[9]; };
+struct Mixed { char tag; char data __attribute__((__aligned__(8))); };
 Packet adjust(Packet p);
 '''
 CODE = '''#include "types.h"
@@ -37,6 +39,9 @@ int main(void) {
            (int)sizeof(struct Flex), (int)offsetof(struct Flex, tail), items[0].tag,
            (int)(items[1].weight * 4), items[1].count, (int)(outer.inner.weight * 2),
            outer.end.count, fields.item);
+    struct Envelope { char tag; union Block blocks[2]; };
+    printf("%d %d %d %d\\n", (int)sizeof(union Block), (int)_Alignof(union Block),
+           (int)offsetof(struct Mixed, data), (int)offsetof(struct Envelope, blocks));
     return 0;
 }
 '''
@@ -68,6 +73,8 @@ def test(work):
     actual = subprocess.check_output([SDK / 'build/ziran-run', image], env=env, timeout=30)
     assert actual == expected, (actual, expected)
     for decl, error in [
+        ('struct __attribute__((aligned(3))) X { int x; };', 'power of two'),
+        ('struct __attribute__((aligned(32))) X { int x; };', 'exceeds 16'),
         ('struct __attribute__((packed)) X { int a:3; };', 'bit-field'),
         ('struct X { unsigned int a:4 __attribute__((packed)); };', 'bit-field'),
         ('struct X { int a; }; struct __attribute__((packed)) X x;', 'requires'),
@@ -79,7 +86,7 @@ def test(work):
         main.write_text(decl + '\nint main(void) {return 0;}\n')
         result = subprocess.run([COMPILER, 'check', main], capture_output=True, text=True, env=env, timeout=30)
         assert result.returncode > 0 and error in result.stderr, (decl, result.stderr[:300])
-    print('PASS packed records, fields, union, nesting, flexible array, two C inputs and seven rejections')
+    print('PASS packed records, fields, union, nesting, flexible array, two C inputs and nine rejections')
 
 
 if __name__ == '__main__':

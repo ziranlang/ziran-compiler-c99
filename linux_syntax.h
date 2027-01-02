@@ -44,17 +44,7 @@ static void linux_attribute(C99 *c, const CTok *token) {
     name = source_text(&c->frontend->arena, name + 2, length - 4);
   }
   if (!strcmp(name, "aligned")) {
-    size_t align = 16;
-    if (accept(c, '(')) {
-      align = (size_t)const_int(c, constant_expression(c));
-      expect(c, ')', "')'");
-    }
-    if (!align || (align & (align - 1))) {
-      c99_error(c, token->line, token->file, "an alignment must be a power of two");
-    }
-    if (align > a->align) {
-      a->align = align;
-    }
+    alignment_attribute(c, token);
   } else if (!strcmp(name, "packed")) {
     a->packed = 1;
   } else if (!strcmp(name, "weak")) {

@@ -23,6 +23,7 @@ static CExpr *initializer(C99 *c, CType *type);
 static size_t initializer_count(CExpr *init);
 static void declaration(C99 *c, CStmt *block);
 static CExpr *constant_expression(C99 *c);
+static long long const_int(C99 *c, CExpr *e);
 static void declarator(C99 *c, CType *base, const char **name, CType **out);
 static int storage_of(int keyword);
 static CExpr *primary_expression(C99 *c);
@@ -208,6 +209,24 @@ static int attribute_start(C99 *c) {
   return CURRENT_KIND(c) == C_TOK_NAME && !strcmp(c->at[0]->text, "__attribute__");
 }
 
+static void alignment_attribute(C99 *c, const CTok *token) {
+  CAttributes *a = &c->attributes;
+  size_t align = 16;
+  if (accept(c, '(')) {
+    align = (size_t)const_int(c, constant_expression(c));
+    expect(c, ')', "')'");
+  }
+  if (!align || (align & (align - 1))) {
+    c99_error(c, token->line, token->file, "an alignment must be a power of two");
+  }
+  if (!c->linux_c && align > 16) {
+    c99_error(c, token->line, token->file, "portable alignment exceeds 16 bytes");
+  }
+  if (align > a->align) {
+    a->align = align;
+  }
+}
+
 /* A portable layout attribute is meaningful only on a record or member.
  * Never silently discard an attribute that changes the ABI. */
 static void declaration_attributes(C99 *c, int layout) {
@@ -225,6 +244,9 @@ static void declaration_attributes(C99 *c, int layout) {
       if (layout &&
           (!strcmp(hint->text, "packed") || !strcmp(hint->text, "__packed__"))) {
         c->attributes.packed = 1;
+      } else if (layout && (!strcmp(hint->text, "aligned") ||
+                            !strcmp(hint->text, "__aligned__"))) {
+        alignment_attribute(c, hint);
       } else if (strcmp(hint->text, "noinline") && strcmp(hint->text, "unused")) {
         c99_error(c, hint->line, hint->file, "unsupported C attribute %s", hint->text);
       }
@@ -655,8 +677,9 @@ static CRecord *record_specifier(C99 *c, int is_union, const char *tag,
     record->next = c->scope->records;
     c->scope->records = record;
   }
-  if (!c->linux_c && before->packed && CURRENT_KIND(c) != '{') {
-    c99_error(c, c->line, c->file, "packed requires a struct or union definition");
+  if (!c->linux_c && (before->packed || before->align) && CURRENT_KIND(c) != '{') {
+    c99_error(c, c->line, c->file,
+              "layout attribute requires a struct or union definition");
   }
   record->packed |= before->packed;
   if (before->align > record->least_align) {
