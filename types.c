@@ -321,7 +321,7 @@ CType *c99_promote(C99 *c, CType *t) {
 }
 
 CType *c99_size_type(C99 *c) {
-  return c99_int_type(c->linux_c ? C_ULONG : C_UINT);
+  return c99_int_type(c->linux_c || c->wide_size ? C_ULONG : C_UINT);
 }
 
 CType *c99_difference_type(C99 *c) {
@@ -426,6 +426,30 @@ static int anonymous_record(CRecord *record) {
   return record->tag && !strncmp(record->tag, "<anonymous.", 11);
 }
 
+/* Generated repr(C) tags identify a layout contract across translation
+ * units. The numeric suffix and field names are local to the generator. */
+static int ffi_record(CType *type) {
+  if (type->kind != C_RECORD || type->record->is_union || !type->record->complete) {
+    return 0;
+  }
+  const char *tag = type->record->tag;
+  return tag && !strncmp(tag, "r_ffi_", 6) && tag[6] &&
+         !tag[6 + strspn(tag + 6, "0123456789")];
+}
+
+/* Rust's i8/u8 pointers may refer to plain C char buffers. Keep qualifiers,
+ * pointer depth, callbacks and all other pointee types distinct. */
+static int ffi_bytes(CType *a, CType *b, int field) {
+  if (a->kind != C_POINTER || b->kind != C_POINTER ||
+      (!field && !a->base->ffi_byte && !b->base->ffi_byte) ||
+      a->base->qualifiers != b->base->qualifiers) {
+    return 0;
+  }
+  int x = a->base->kind, y = b->base->kind;
+  return (x == C_CHAR && (y == C_SCHAR || y == C_UCHAR)) ||
+         (y == C_CHAR && (x == C_SCHAR || x == C_UCHAR));
+}
+
 static int compatible_enums(CEnum *a, CEnum *b, int same_unit) {
   if (a == b) {
     return 1;
@@ -479,7 +503,8 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
      * memory blocks use 32-bit size_t. Only bridge actual size_t slots. */
     int erased = 0;
     int size_bridge = a->base->kind == C_ULONG && b->base->size_alias;
-    if (!size_bridge && !compatible_type(a->base, b->base, seen, same_unit, 0)) {
+    if (!size_bridge && (same_unit || !ffi_bytes(a->base, b->base, 0)) &&
+        !compatible_type(a->base, b->base, seen, same_unit, 0)) {
       return 0;
     }
     for (size_t i = 0; i < a->param_count; i++) {
@@ -496,7 +521,8 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
         size_bridge = 1;
         continue;
       }
-      if (!compatible_type(decl, def, seen, same_unit, 1)) {
+      if ((same_unit || !ffi_bytes(decl, def, 0)) &&
+          !compatible_type(decl, def, seen, same_unit, 1)) {
         return 0;
       }
     }
@@ -517,13 +543,14 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
          ar->linked_units[br->unit->module->index % LINK_SLOTS] == br)) {
       return 1;
     }
+    int ffi = ffi_record(a) || ffi_record(b);
     if (ar->is_union != br->is_union ||
-        (!same_name(ar->tag, br->tag) &&
+        (!ffi && !same_name(ar->tag, br->tag) &&
          !(anonymous_record(ar) && anonymous_record(br)))) {
       return 0;
     }
     if (!ar->complete || !br->complete) {
-      return 1;
+      return !ffi;
     }
     if (ar->size != br->size || ar->align != br->align) {
       return 0;
@@ -552,8 +579,14 @@ static int compatible_type(CType *a, CType *b, RecordPairs *seen, int same_unit,
     for (; am && bm; am = am->next, bm = bm->next) {
       if (am->offset != bm->offset || am->bit_field != bm->bit_field ||
           am->bit_width != bm->bit_width || am->bit_offset != bm->bit_offset ||
-          !same_name(am->name, bm->name) ||
-          !compatible_type(am->type, bm->type, seen, same_unit, 0)) {
+          (!ffi && !same_name(am->name, bm->name))) {
+        return 0;
+      }
+      if (ffi && am->type->qualifiers == bm->type->qualifiers &&
+          ffi_bytes(am->type, bm->type, 1)) {
+        continue;
+      }
+      if (!compatible_type(am->type, bm->type, seen, same_unit, 0)) {
         return 0;
       }
     }

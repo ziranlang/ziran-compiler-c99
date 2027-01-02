@@ -1692,6 +1692,7 @@ void c99_preprocess(C99 *c) {
   }
   if (c->frontend->c_defines) {
     command_defines(c, &p);
+    c->wide_size = macro_find(&p, "ZIRAN_C_SIZE_T_64") != NULL;
   }
   CTok *body = NULL, *joined = NULL;
   size_t body_count = 0, joined_capacity = 0;

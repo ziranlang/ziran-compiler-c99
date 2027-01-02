@@ -110,6 +110,7 @@ struct CType {
   int kind;
   int is_unsigned;
   unsigned qualifiers;
+  int ffi_byte;   /* Generated Rust byte typedef for C char buffers. */
   int size_alias; /* Portable size_t at a foreign call boundary. */
   CType *base;    /* pointer/array element and function return type */
   size_t count;   /* array element count, 0 while incomplete */
@@ -509,6 +510,7 @@ struct C99 {
      system's headers and GNU's extensions. See machine.h. 2: as in strict ISO C, where
      ??( in a text means [. */
   int linux_c;
+  int wide_size;          /* All C units sharing 64-bit size_t fields. */
   int may_alias;          /* the file has the attribute of that name */
   CAttributes attributes; /* of the declaration that is being read */
   unsigned anonymous_count;

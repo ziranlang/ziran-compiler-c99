@@ -13,6 +13,17 @@ pointer. Strings are writable UTF-8 and remain valid through exit handlers.
 `getprogname()` starts with the basename of the first word. `main(void)` does
 not request arguments. Use `./ziran run program.zx -- arg1 arg2` in the SDK.
 
+When linking generated Rust declarations to separate C providers, the frontend
+reserves `struct r_ffi_<digits>` for `repr(C)` structs. The linker checks their
+size, alignment, member offsets and types in order, allowing different field
+names. Generated `r_ffi_u8` and `r_ffi_i8` pointer parameters can match plain
+`char` buffers with the same pointee qualifiers.
+
+For shared Rust `usize` and C `size_t` fields, pass `-DZIRAN_C_SIZE_T_64` to
+the whole build. This selects 64-bit `size_t`, `sizeof` and `SIZE_MAX` in all
+C units. The default remains 32 bits. ZX memory block offsets remain 32 bits
+in either mode. Run `python3 tests/ffi_records.py` against the rebuilt SDK.
+
 Use this compiler checkout and its pinned SDK dependencies, with Git, Python
 3.12+, Make, a GNU11 C compiler, `ar` and `nm` available:
 

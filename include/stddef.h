@@ -1,8 +1,13 @@
 #ifndef ZIRAN_STDDEF_H
 #define ZIRAN_STDDEF_H
 
-/* The portable ABI uses 32-bit byte offsets within each memory block. */
+/* Shared records may require 64-bit lengths. Memory block offsets remain
+ * 32-bit in either layout. */
+#ifdef ZIRAN_C_SIZE_T_64
+typedef unsigned long size_t;
+#else
 typedef unsigned int size_t;
+#endif
 typedef int ptrdiff_t;
 typedef int wchar_t;
 /* Double and the widest integers share the ABI's maximum alignment. */
