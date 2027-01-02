@@ -100,7 +100,8 @@ zx_value __zxv_json_stringify(zx_value value);
 /* Application data uses string namespace/key pairs and string or number values. */
 zx_value __zxv_read_data(zx_value scope, zx_value key, zx_value initial);
 void __zxv_write_data(zx_value scope, zx_value key, zx_value value);
-/* Component conversion throws on malformed input. Use zx_protect for untrusted names. */
+/* Component conversion throws on malformed input. Use zx_protect for untrusted names.
+ */
 zx_value __zxv_encode_component(zx_value text);
 zx_value __zxv_decode_component(zx_value text);
 double __zxv_now(void);
@@ -434,6 +435,7 @@ zx_value __zxv_fiber_resume(zx_value fiber, zx_value value);
 zx_value __zxv_fiber_yield(zx_value value);
 double __zxv_fiber_state(zx_value fiber);
 zx_value __zxv_fiber_current(void);
+zx_value __zxv_fiber_stack(zx_value fiber, zx_value bytes);
 
 /* Awaitables: results that arrive later. awaitable_new makes an open one, and
  * an async function of any language can wait for it. awaitable_settle settles
@@ -730,6 +732,7 @@ static inline zx_value __zxv_repeat(zx_value text, double count) {
 #define zxv_fiber_yield __zxv_fiber_yield
 #define zxv_fiber_state __zxv_fiber_state
 #define zxv_fiber_current __zxv_fiber_current
+#define zxv_fiber_stack __zxv_fiber_stack
 #define zxv_awaitable_new __zxv_awaitable_new
 #define zxv_awaitable_settle __zxv_awaitable_settle
 #define zxv_awaitable_react __zxv_awaitable_react
